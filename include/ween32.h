@@ -343,6 +343,9 @@ BOOL UpdateWindow(HWND wnd);
 HWND GetDlgItem(HWND dlg, int id);
 int GetDlgCtrlID(HWND wnd);
 HWND SetFocus(HWND wnd);
+HWND SetCapture(HWND wnd);
+BOOL ReleaseCapture(void);
+HWND GetCapture(void);
 
 BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max);
 BOOL TranslateMessage(const MSG *msg);
@@ -373,6 +376,7 @@ BOOL EndDialog(HWND dlg, INT_PTR result);
 HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps);
 BOOL EndPaint(HWND wnd, const PAINTSTRUCT *ps);
 BOOL FillRect(HDC dc, const RECT *rect, HBRUSH brush);
+int FrameRect(HDC dc, const RECT *rect, HBRUSH brush);
 BOOL DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags);
 BOOL DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state);
 BOOL TextOutA(HDC dc, int x, int y, LPCSTR text, int len);
