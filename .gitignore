@@ -31,6 +31,3 @@ tools/refcapture/xclick
 /*.png
 /*.gif
 
-# Paint reference captures (tools/vm), taken from a Windows 2000 machine
-tools/refcapture/paint/
-
