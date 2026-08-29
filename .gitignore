@@ -31,3 +31,6 @@ tools/refcapture/xclick
 /*.png
 /*.gif
 
+# python bytecode left by a tool that imports drive.py
+__pycache__/
+*.pyc
