@@ -2125,7 +2125,9 @@ int main(void)
      * take a height from and fell back to the control's own face.
      *
      * Measured at 96 dpi: the machine's empty-document caret is 16 tall
-     * (a machine capture, rows 11..26) where ours was 13.
+     * (tools/refcapture/caret-machine.png, rows 11..26) where ours was 13 --
+     * a capture taken for wordpad and kept here instead, because what it
+     * evidences is this control's line height rather than that program's.
      *
      * **This is a drawn test because the fault is only visible drawn.** The
      * control answers EM_POSFROMCHAR with y = 1 for character zero whatever
