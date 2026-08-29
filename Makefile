@@ -148,6 +148,9 @@ ZIGWIN = $(ZIG) cc -target x86_64-windows-gnu -std=c99 -Iinclude
 # than failed when the one on PATH is older.
 ZIG ?= zig
 ZIG_NEEDS = 0.17
+# Where zig keeps its build cache: outside the tree, in the temporary
+# directory. Override it with ZIG_CACHE=DIR.
+ZIG_CACHE ?= $(or $(TMPDIR),/tmp)/ween32-zig-cache
 
 # The same source both ways, and both of them built. The Windows half is what
 # this target was written for; the host half is here because build.zig keeps
@@ -179,9 +182,9 @@ win32:
 	@case "$$($(ZIG) version)" in \
 	   $(ZIG_NEEDS)*) echo "  win32 examples/paint (zig)"; \
 	      $(ZIG) build paint -Dtarget=x86_64-windows-gnu \
-	         --cache-dir .zig-cache-win --prefix zig-out-win || exit 1; \
+	         --cache-dir $(ZIG_CACHE)-win --prefix zig-out-win || exit 1; \
 	      echo "  ween32 examples/paint (zig)"; \
-	      $(ZIG) build paint || exit 1;; \
+	      $(ZIG) build paint --cache-dir $(ZIG_CACHE) || exit 1;; \
 	   *) echo "  win32 examples/paint: needs zig $(ZIG_NEEDS), skipped";; \
 	 esac
 
