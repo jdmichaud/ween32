@@ -13,6 +13,9 @@ zig-out/
 zig-out-win/
 .zig-cache/
 zig-cache/
+# the dependency sources Zig extracts into the build root when it fetches
+# them (see build.zig.zon): a cache, not content
+zig-pkg/
 *.pdb
 
 # reference captures (tools/refcapture)
