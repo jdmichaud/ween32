@@ -17,7 +17,9 @@ than in a chain of separate calls.
     tools/vm/drive.py shot /tmp/win.png 132,132,654,544   # a crop of it
 
 Commands run left to right in one connection, so a whole gesture is one
-invocation. --sock and --shm pick the VM; they default to Paint's.
+invocation. --sock=PATH and --shm=PATH pick the VM (the daemon's control
+socket and its frame-buffer file); JSLINUX_SOCK and JSLINUX_SHM in the
+environment do the same. There is no default: name the VM you started.
 """
 import os
 import json
@@ -26,8 +28,8 @@ import struct
 import sys
 import time
 
-SOCK = os.environ.get("JSLINUX_SOCK", "/tmp/jslinux-paint.sock")
-SHM = os.environ.get("JSLINUX_SHM", "/dev/shm/jslinux-paint.fb")
+SOCK = os.environ.get("JSLINUX_SOCK")
+SHM = os.environ.get("JSLINUX_SHM")
 
 
 class VM:
@@ -85,6 +87,8 @@ def point(a):
 def grab(path, crop=None):
     from PIL import Image
 
+    if not SHM:
+        sys.exit("drive.py: no frame buffer: pass --shm=PATH or set JSLINUX_SHM")
     with open(SHM, "rb") as f:
         head = f.read(64)
         w, h, stride = struct.unpack("<3I", head[8:20])
@@ -109,6 +113,8 @@ def main(argv):
         else:
             args.append(a)
 
+    if not SOCK:
+        sys.exit("drive.py: no VM: pass --sock=PATH or set JSLINUX_SOCK")
     vm = VM(SOCK)
     vm.pos = (0, 0)
     vm.home()

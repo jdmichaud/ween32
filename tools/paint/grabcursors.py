@@ -21,6 +21,9 @@ the cursor is drawn round it.
 import os
 import subprocess
 import sys
+import tempfile
+
+TMP = tempfile.gettempdir()  # honours TMPDIR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -74,7 +77,7 @@ def hotspot():
     drive("click", "%d,%d" % tool_point(6), "sleep", "250",
           "click", "%d,%d" % AT, "sleep", "300",
           "move", "150,385", "sleep", "200", "park", "sleep", "300")
-    im = shot("/tmp/cursor-calib.png")
+    im = shot(os.path.join(TMP, "cursor-calib.png"))
     p = im.load()
     dots = [(x, y)
             for y in range(AT[1] - PAD, AT[1] + PAD)
@@ -87,7 +90,7 @@ def hotspot():
 
 
 def capture(tool, reuse=False):
-    path = "/tmp/cursor-%d.png" % tool
+    path = os.path.join(TMP, "cursor-%d.png" % tool)
     if reuse and os.path.exists(path):
         from PIL import Image
         return Image.open(path).convert("RGB")

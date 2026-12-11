@@ -24,6 +24,9 @@ button.
 import os
 import subprocess
 import sys
+import tempfile
+
+TMP = tempfile.gettempdir()  # honours TMPDIR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -139,7 +142,7 @@ def calibrate(points):
     for x, y in points:
         args += ["click", "%d,%d" % (x, y), "sleep", "250"]
     drive(*args)
-    im = grab("/tmp/paint-calib.png")
+    im = grab(os.path.join(TMP, "paint-calib.png"))
     dots = sorted(ink(im).keys(), key=lambda p: (p[1], p[0]))
     if len(dots) != len(points):
         print("calibration: asked for %d dots, found %d" % (len(points), len(dots)))
@@ -209,7 +212,7 @@ def main(argv):
         elif kind == "key":
             args += ["key", a[0], "sleep", "400"]
     drive(*args)
-    theirs = grab("/tmp/paint-machine.png")
+    theirs = grab(os.path.join(TMP, "paint-machine.png"))
 
     # ours, driven with where the pointer really went
     script = []
@@ -243,12 +246,12 @@ def main(argv):
         elif kind == "key":
             script.append("k:%s" % a[0])
     env = dict(os.environ, WEEN32_HEADLESS="1", WEEN32_DPI="96",
-               WEEN32_BMP="/tmp/paint-ours.bmp", WEEN32_SCRIPT=" ".join(script))
+               WEEN32_BMP=os.path.join(TMP, "paint-ours.bmp"), WEEN32_SCRIPT=" ".join(script))
     subprocess.run([PAINT], env=env, cwd=ROOT)
 
     from PIL import Image
 
-    ours = Image.open("/tmp/paint-ours.bmp").convert("RGB")
+    ours = Image.open(os.path.join(TMP, "paint-ours.bmp")).convert("RGB")
     a, b = theirs.load(), ours.load()
     x0, y0, ww, hh = VIEW
     diff = [(x, y) for y in range(y0, y0 + hh) for x in range(x0, x0 + ww)
@@ -261,9 +264,10 @@ def main(argv):
         print("        first few: " + ", ".join(
             "%s ref=%s ours=%s" % (p, a[p[0], p[1]], b[p[0], p[1]]) for p in diff[:4]))
     if keep:
-        theirs.crop((61, 42, 271, 324)).save("/tmp/cmp-machine.png")
-        ours.crop((61, 42, 271, 324)).save("/tmp/cmp-ours.png")
-        print("        wrote /tmp/cmp-machine.png and /tmp/cmp-ours.png")
+        theirs.crop((61, 42, 271, 324)).save(os.path.join(TMP, "cmp-machine.png"))
+        ours.crop((61, 42, 271, 324)).save(os.path.join(TMP, "cmp-ours.png"))
+        print("        wrote %s and %s" % (os.path.join(TMP, "cmp-machine.png"),
+                                       os.path.join(TMP, "cmp-ours.png")))
     return 0 if not diff else 1
 
 

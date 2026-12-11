@@ -9,6 +9,8 @@ into a conversation.
     tools/vm/grab.py out.png                  # the whole 1024x768 screen
     tools/vm/grab.py out.png 133 136 654 536  # a window off it
 
+The frame buffer is named by JSLINUX_SHM; there is no default.
+
 Layout: a 64-byte header — magic, width, height, stride, flags, sequence —
 then height rows of stride bytes, RGBA.
 """
@@ -16,7 +18,7 @@ import os
 import struct
 import sys
 
-FB = os.environ.get("JSLINUX_SHM", "/dev/shm/jslinux.fb")
+FB = os.environ.get("JSLINUX_SHM")
 
 
 def read():
@@ -28,10 +30,14 @@ def read():
 
 
 def main():
+    if not FB:
+        sys.exit("grab.py: set JSLINUX_SHM to the VM's frame-buffer file")
+    if len(sys.argv) < 2:
+        sys.exit("usage: grab.py OUT.png [X Y W H]")
     from PIL import Image
     w, h, stride, seq, px = read()
     im = Image.frombytes("RGBA", (w, h), px, "raw", "RGBA", stride).convert("RGB")
-    out = sys.argv[1] if len(sys.argv) > 1 else "/tmp/vm.png"
+    out = sys.argv[1]
     if len(sys.argv) > 5:
         x, y, cw, ch = (int(a) for a in sys.argv[2:6])
         im = im.crop((x, y, x + cw, y + ch))

@@ -28,6 +28,11 @@
 set -e
 cd "$(dirname "$0")/../.."
 
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/diffrun.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 make clean >/dev/null 2>&1 || true
 make libween32.a X11=0 >/dev/null
 make tests/replay_test X11=0 >/dev/null
@@ -44,13 +49,13 @@ for f in tools/vm/seq/[0-9]*.txt; do
         continue
     fi
     seq=$(grep -v '^#' "$f" | tr -d '\n ')
-    ./tests/replay_test "$seq" > "/tmp/diffrun-$n.txt" 2>/dev/null || true
+    ./tests/replay_test "$seq" > "$tmp/$n.txt" 2>/dev/null || true
     printf '%-28s ' "$n"
     # **The exit status is the differ's, not `tail`'s.** Written as
     # `if diffdump | tail -1` first, which reports a pipeline's last command
     # and so passed a run with two NEW differences in it -- a runner that
     # cannot fail, in a file whose whole purpose is to fail.
-    if out=$(./tools/vm/diffdump.py "/tmp/diffrun-$n.txt" "$m"); then
+    if out=$(./tools/vm/diffdump.py "$tmp/$n.txt" "$m"); then
         echo "$out" | tail -1
     else
         echo "$out" | tail -1

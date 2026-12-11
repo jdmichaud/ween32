@@ -233,8 +233,11 @@ singular thing: boot one whenever you need to measure something, and shut it
 down when you are done. Sharing one means queueing, and a VM nobody is
 watching is 192 MB and a core.
 
+`JSLINUX_DIR` below is wherever you unpacked the JSLinux build, and
+`SHARE_DIR` any directory you want the guest to see as a network share:
+
 ```sh
-cd <jslinux>
+cd "$JSLINUX_DIR"
 setsid node jslinux-node.js --cpu=x86 --emu=. --url=win2000/win2k.cfg \
   --mem=192 --graphic --w=1024 --h=768 --net --drive=vm-daemon.js \
   --share="$SHARE_DIR" \
