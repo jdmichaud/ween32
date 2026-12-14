@@ -2070,10 +2070,10 @@ static void address_suggest(void)
             for (int i = 1; i < n; i++)
                 for (int j = i;
                      j > 0 && lstrcmpiA(found[j - 1], found[j]) > 0; j--) {
-                    char t[260];
-                    snprintf(t, sizeof(t), "%s", found[j - 1]);
-                    snprintf(found[j - 1], sizeof(found[0]), "%s", found[j]);
-                    snprintf(found[j], sizeof(found[0]), "%s", t);
+                    char t[sizeof(found[0])];
+                    memcpy(t, found[j - 1], sizeof(t));
+                    memcpy(found[j - 1], found[j], sizeof(t));
+                    memcpy(found[j], t, sizeof(t));
                 }
             for (int i = 0; i < n; i++) {
                 char full[PATH_MAX_LEN];
