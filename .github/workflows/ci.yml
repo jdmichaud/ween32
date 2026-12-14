@@ -60,11 +60,12 @@ jobs:
       - name: Install libX11
         run: sudo apt-get update && sudo apt-get install -y libx11-dev
 
-      # "master" is 0.17.0-dev, which is what build.zig.zon's
-      # minimum_zig_version asks for; pin it to 0.17.x once 0.17.0 ships.
+      # Pinned: "master" moves under us (0.18-dev dropped b.addTranslateC,
+      # which build.zig uses). Bump deliberately, with build.zig.zon's
+      # minimum_zig_version.
       - uses: mlugg/setup-zig@v2
         with:
-          version: master
+          version: 0.17.1
 
       - run: zig version
 
@@ -113,7 +114,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: master
+          version: 0.17.1
 
       # The artefact is not the thing worth testing. A package that leaves a
       # file out of `.paths` fetches happily and hashes cleanly, and fails in
