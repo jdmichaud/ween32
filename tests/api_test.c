@@ -641,6 +641,12 @@ int main(void)
 
     CHECK(MessageBeep(MB_ICONHAND), "MessageBeep succeeds");
 
+    {
+        DWORD a = GetTickCount();
+        DWORD b = GetTickCount();
+        CHECK(b - a < 1000, "GetTickCount counts forward from one call to the next");
+    }
+
     if (g_failures) {
         printf("%d failure(s)\n", g_failures);
         return 1;

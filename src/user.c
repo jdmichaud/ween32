@@ -2322,6 +2322,11 @@ UINT GetDoubleClickTime(void)
     return WEEN_DOUBLE_CLICK_MS;
 }
 
+DWORD GetTickCount(void)
+{
+    return (DWORD)now_ms();
+}
+
 UINT_PTR SetTimer(HWND wnd, UINT_PTR id, UINT elapse_ms, TIMERPROC fn)
 {
     if (!wnd) { /* no window: the id is ours to choose */

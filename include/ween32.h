@@ -2925,6 +2925,9 @@ BOOL PeekMessageA(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove);
  * by DispatchMessage instead of the window procedure. */
 typedef void(CALLBACK *TIMERPROC)(HWND, UINT, UINT_PTR, DWORD);
 UINT GetDoubleClickTime(void);
+/* The milliseconds since the library started counting, by the clock the
+ * timers use: the real one, or the headless backend's virtual one. */
+DWORD GetTickCount(void);
 UINT_PTR SetTimer(HWND wnd, UINT_PTR id, UINT elapse_ms, TIMERPROC fn);
 BOOL KillTimer(HWND wnd, UINT_PTR id);
 

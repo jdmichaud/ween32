@@ -599,6 +599,7 @@ pub extern fn MessageBoxA(owner: ?HWND, text: LPCSTR, caption: LPCSTR, kind: UIN
 pub extern fn MessageBeep(kind: UINT) callconv(.c) BOOL;
 
 pub extern fn GetMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT) callconv(.c) BOOL;
+pub extern fn GetTickCount() callconv(.c) DWORD;
 pub extern fn PeekMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT, remove: UINT) callconv(.c) BOOL;
 pub const PM_NOREMOVE = 0x0000;
 pub const PM_REMOVE = 0x0001;
