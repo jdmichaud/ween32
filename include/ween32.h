@@ -249,6 +249,8 @@ typedef struct tagCREATESTRUCTA {
 #define WM_MOVE 0x0003
 #define WM_SIZE 0x0005
 #define SIZE_RESTORED 0
+#define SIZE_MINIMIZED 1
+#define SIZE_MAXIMIZED 2
 #define WM_SETFOCUS 0x0007
 #define WM_KILLFOCUS 0x0008
 #define WM_SETTEXT 0x000C
@@ -2972,12 +2974,21 @@ BOOL TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved,
 #define SM_CYHSCROLL 3
 #define SM_CXMENUCHECK 71
 #define SM_CYMENUCHECK 72
+#define SM_CXFRAME 32
+#define SM_CYFRAME 33
+#define SM_CXMAXIMIZED 61
+#define SM_CYMAXIMIZED 62
 /* The whole command line as one string, program name first, the way win32
  * hands it over -- so an application takes its arguments the same way here
  * and there. */
 LPSTR GetCommandLineA(void);
 
 int GetSystemMetrics(int index);
+
+/* The part of the screen a window is maximised into: the screen less the
+ * taskbar. The only setting asked for so far. */
+#define SPI_GETWORKAREA 0x0030
+BOOL SystemParametersInfoA(UINT action, UINT param, LPVOID out, UINT win_ini);
 
 /* How much memory the machine has, which is the one thing an About box says
  * that is about the machine rather than the program. */

@@ -273,6 +273,8 @@ typedef struct {
     int x, y;      /* and, if it is, where it was placed */
     int shown;     /* on the screen: a window kept back writes no frame */
     int raised;    /* when it was last put in front, counting from one */
+    int inset;     /* maximised: the frame on each side that is off the
+                    * screen, and left out of the picture */
 } hl_win;
 
 static hl_win g_wins[MAX_WINDOWS];
@@ -392,6 +394,24 @@ static void hl_present(void *win, const ween_surface *s, const RECT *damage)
         snprintf(numbered, sizeof(numbered), g_bmp_path, frame++);
         path = numbered;
     }
+    /* A maximised window's frame is off the screen: the picture is what is
+     * on it, so that its caption starts at the top, as in a capture of the
+     * reference machine. */
+    int inset = win ? ((hl_win *)win)->inset : 0;
+    if (inset > 0 && s->w > 2 * inset && s->h > 2 * inset) {
+        static ween_surface cut;
+        int cw = s->w - 2 * inset, ch = s->h - 2 * inset;
+        if (cut.w != cw || cut.h != ch) {
+            ween_surface_free(&cut);
+            if (!ween_surface_init(&cut, cw, ch))
+                return;
+        }
+        for (int y = 0; y < ch; y++)
+            memcpy(cut.px + (size_t)y * (size_t)cw,
+                   s->px + (size_t)(y + inset) * (size_t)s->w + inset,
+                   (size_t)cw * sizeof(ween_color));
+        s = &cut;
+    }
     int zoom = ween_zoom();
     if (zoom > 1) { /* capture what the screen would show */
         static ween_surface zbuf;
@@ -453,6 +473,10 @@ void ween_headless_set_window_origin(int x, int y)
 static void hl_origin(void *win, int *x, int *y)
 {
     hl_win *w = win;
+    if (w->inset) { /* maximised: the frame just off the work area */
+        *x = *y = -w->inset;
+        return;
+    }
     int ox = 0, oy = 0;
     ween_letterbox_origin(&w->box, &ox, &oy);
     /* A window the manager placed is wherever the manager decided; one that
@@ -493,10 +517,30 @@ static ween_event hl_next_event(void *win, int timeout_ms)
     if (ev.kind == WEEN_EV_MOUSE_DOWN || ev.kind == WEEN_EV_MOUSE_UP ||
         ev.kind == WEEN_EV_MOUSE_MOVE || ev.kind == WEEN_EV_WHEEL) {
         hl_win *w = ev.win ? (hl_win *)ev.win : (hl_win *)win;
-        if (w)
+        if (w) {
             ween_letterbox_to_surface(&w->box, ween_zoom(), &ev.x, &ev.y);
+            /* and a script's coordinates are those of the picture, which
+             * leaves a maximised window's frame out */
+            ev.x += w->inset;
+            ev.y += w->inset;
+        }
     }
     return ev;
+}
+
+/* The reference machine's work area: a 1024x768 screen less its taskbar,
+ * 28 pixels at the bottom. */
+static void hl_work_area(RECT *r)
+{
+    r->left = r->top = 0;
+    r->right = 1024;
+    r->bottom = 740;
+}
+
+static void hl_maximize(void *win, int inset)
+{
+    if (win)
+        ((hl_win *)win)->inset = inset;
 }
 
 static void hl_close(void *win)
@@ -521,6 +565,8 @@ const ween_backend *ween_backend_headless(void)
                                     /* no screen: the classic desktop stands,
                                        so a render is the same everywhere */
                                     .screen_size = NULL,
+                                    .work_area = hl_work_area,
+                                    .maximize = hl_maximize,
                                     .origin = hl_origin,
                                     .next_event = hl_next_event,
                                     .close = hl_close };

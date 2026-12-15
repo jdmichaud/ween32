@@ -841,6 +841,14 @@ typedef struct {
      * backend without one leaves the numbers alone, and the classic default
      * stands — which is what keeps a headless render the same everywhere. */
     void (*screen_size)(int *w, int *h);
+    /* The part of the screen a maximised window fills, in the same pixels.
+     * NULL: the whole screen. */
+    void (*work_area)(RECT *r);
+    /* The window is maximised, and the `inset` pixels of its frame on each
+     * side lie off the screen, as on Windows; 0 when it is restored. A
+     * backend that cannot put a window partly off the screen leaves this
+     * NULL, and a maximised window then fills the screen frame and all. */
+    void (*maximize)(void *win, int inset);
     /* Where the window's surface actually is on the desktop. A window
      * manager may put a window somewhere other than it asked to be — a
      * tiling one always does — so a window that wants to place something
@@ -868,6 +876,11 @@ typedef struct {
  * the whole of it. Both add to whatever was already waiting. */
 void ween_damage_rect(struct ween_wnd *w, int x, int y, int cx, int cy);
 void ween_damage_all(struct ween_wnd *w);
+/* The work area (SPI_GETWORKAREA), and maximising a window of its own into it
+ * and back. */
+void ween_work_area(RECT *r);
+void ween_maximize(struct ween_wnd *wnd);
+void ween_restore(struct ween_wnd *wnd);
 
 /* Where a top-level window's client-area origin is on the desktop, for the
  * benefit of anything placed in desktop coordinates. Falls back to where the

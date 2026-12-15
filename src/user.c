@@ -595,6 +595,19 @@ int GetSystemMetrics(int index)
     case SM_CXMENUCHECK:
     case SM_CYMENUCHECK:
         return ween_ncm(WEEN_NC_MENUCHECK);
+    case SM_CXFRAME:
+    case SM_CYFRAME:
+        return ween_ncm(WEEN_NC_SIZEFRAME);
+    case SM_CXMAXIMIZED:
+    case SM_CYMAXIMIZED: {
+        /* the work area with a sizing frame round it: what a maximised
+         * window measures, its frame off the screen */
+        RECT r;
+        ween_work_area(&r);
+        int frame = ween_ncm(WEEN_NC_SIZEFRAME);
+        return index == SM_CXMAXIMIZED ? r.right - r.left + 2 * frame
+                                       : r.bottom - r.top + 2 * frame;
+    }
     case SM_CXSCREEN:
     case SM_CYSCREEN: {
         /* the desktop the app is actually on, or a plausible classic one
@@ -607,6 +620,30 @@ int GetSystemMetrics(int index)
     default:
         return 0;
     }
+}
+
+/* The screen less what the desktop keeps for itself. The headless backend
+ * answers with the reference machine's: a 1024x768 screen under a taskbar of
+ * 28 pixels, so a maximised window and its picture come out as they do on
+ * that machine. */
+void ween_work_area(RECT *r)
+{
+    r->left = r->top = 0;
+    r->right = GetSystemMetrics(SM_CXSCREEN);
+    r->bottom = GetSystemMetrics(SM_CYSCREEN);
+    if (ween_active_backend && ween_active_backend->work_area)
+        ween_active_backend->work_area(r);
+}
+
+BOOL SystemParametersInfoA(UINT action, UINT param, LPVOID out, UINT win_ini)
+{
+    (void)param;
+    (void)win_ini;
+    if (action == SPI_GETWORKAREA && out) {
+        ween_work_area((RECT *)out);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 BOOL AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD ex_style)
@@ -1023,11 +1060,67 @@ static void reap_windows(void)
     }
 }
 
+/* Maximise a window of its own, as Windows does: it fills the work area and
+ * its sizing frame lies just outside, off the screen, so that its caption
+ * starts at the top of the work area. A backend that cannot put a window
+ * partly off the screen gets it filling the screen, frame and all. */
+void ween_maximize(struct ween_wnd *wnd)
+{
+    if (!wnd || wnd->parent || wnd->maximized)
+        return;
+    RECT r, work;
+    GetWindowRect(wnd, &r);
+    wnd->restore_rect = r;
+    wnd->maximized = 1;
+    int w = wnd->w, h = wnd->h;
+    if (ween_active_backend && ween_active_backend->maximize) {
+        int frame = ween_has_caption(wnd) ? ween_frame_width(wnd) : 0;
+        ween_work_area(&work);
+        if (wnd->backend_win)
+            ween_active_backend->maximize(wnd->backend_win, frame);
+        MoveWindow(wnd, work.left - frame, work.top - frame,
+                   work.right - work.left + 2 * frame,
+                   work.bottom - work.top + 2 * frame, TRUE);
+    } else {
+        MoveWindow(wnd, 0, 0, GetSystemMetrics(SM_CXSCREEN),
+                   GetSystemMetrics(SM_CYSCREEN), TRUE);
+    }
+    /* It may have been made at that size already; it is maximised now all
+     * the same, and Windows says so. */
+    if (wnd->w == w && wnd->h == h) {
+        RECT cr;
+        GetClientRect(wnd, &cr);
+        SendMessageA(wnd, WM_SIZE, SIZE_MAXIMIZED,
+                     MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
+    }
+    ween_damage_all(wnd);
+}
+
+void ween_restore(struct ween_wnd *wnd)
+{
+    if (!wnd || wnd->parent || !wnd->maximized)
+        return;
+    RECT r = wnd->restore_rect;
+    wnd->maximized = 0;
+    if (ween_active_backend && ween_active_backend->maximize && wnd->backend_win)
+        ween_active_backend->maximize(wnd->backend_win, 0);
+    if (r.right > r.left)
+        MoveWindow(wnd, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                   TRUE);
+    ween_damage_all(wnd);
+}
+
 BOOL ShowWindow(HWND wnd, int cmd)
 {
     if (!wnd)
         return FALSE;
     BOOL was = wnd->visible;
+    /* Maximised before it is shown, so that it goes up at its full size
+     * rather than being seen at the size it was made and then grown. */
+    if (cmd == SW_SHOWMAXIMIZED && !wnd->parent)
+        ween_maximize(wnd);
+    else if (cmd == SW_RESTORE && !wnd->parent)
+        ween_restore(wnd);
     wnd->visible = cmd != SW_HIDE;
     /* A window of its own is put on the screen or taken off it; a child is
      * only a rectangle in its parent's, and repainting is the whole of it. */
@@ -2889,7 +2982,7 @@ static void resize_top(struct ween_wnd *top, int w, int h)
     top->h = h;
     ween_surface_resize(&top->surface, w, h);
     GetClientRect(top, &cr);
-    SendMessageA(top, WM_SIZE, SIZE_RESTORED,
+    SendMessageA(top, WM_SIZE, top->maximized ? SIZE_MAXIMIZED : SIZE_RESTORED,
                  MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
     ween_damage_all(top);
 }
@@ -3340,7 +3433,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
                            MAKELPARAM((WORD)ev->x, (WORD)ev->y));
         if (hit == HTMENU)
             nc_track_menu(top, ev);
-        else if (hit == HTCAPTION)
+        else if (hit == HTCAPTION && !top->maximized)
             nc_drag_caption(top, ev);
         else if (hit == HTCLOSE)
             nc_track_close(top);
@@ -3385,7 +3478,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
          * cannot be resized at all; a tiling window manager hands back its
          * tile regardless, and stretching to fill it would lay out a dialog at
          * a size it was never written for. The backend centres it instead. */
-        if (top->style & WS_THICKFRAME)
+        if ((top->style & WS_THICKFRAME) && !top->maximized)
             resize_top(top, ev->x, ev->y);
         break;
     case WEEN_EV_WHEEL:
@@ -3821,8 +3914,9 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return HTMINBUTTON;
         }
         int frame = ween_frame_width(wnd);
-        if (wnd->style & WS_THICKFRAME) {
-            /* the sizing border, corners first */
+        if ((wnd->style & WS_THICKFRAME) && !wnd->maximized) {
+            /* the sizing border, corners first; a maximised window has
+             * none to pull */
             int r = x >= wnd->w - frame, l = x < frame;
             int b = y >= wnd->h - frame, t = y < frame;
             if (b && r)
@@ -4031,25 +4125,12 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
              * has handled: the caller falls back to a control's own mnemonic
              * only when the menus wanted none of it */
             return ween_menu_key(wnd, lp ? 0 : VK_MENU, (unsigned)lp) ? 0 : 1;
-        case SC_MAXIMIZE: {
-            /* Fill the screen, remembering where to go back to. There is no
-             * work area to ask about, so the screen metrics are the extent. */
-            RECT r;
-            GetWindowRect(wnd, &r);
-            wnd->restore_rect = r;
-            wnd->maximized = 1;
-            MoveWindow(wnd, 0, 0, GetSystemMetrics(SM_CXSCREEN),
-                       GetSystemMetrics(SM_CYSCREEN), TRUE);
+        case SC_MAXIMIZE:
+            ween_maximize(wnd);
             return 0;
-        }
-        case SC_RESTORE: {
-            RECT r = wnd->restore_rect;
-            wnd->maximized = 0;
-            if (r.right > r.left)
-                MoveWindow(wnd, r.left, r.top, r.right - r.left,
-                           r.bottom - r.top, TRUE);
+        case SC_RESTORE:
+            ween_restore(wnd);
             return 0;
-        }
         case SC_MINIMIZE:
             /* Nothing to minimise into: there is no taskbar, and hiding the
              * window would strand it. The app hears the command and can do
