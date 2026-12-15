@@ -186,7 +186,11 @@ static void test_child_dialog(void)
     };
     static const dlg_item inner[] = {
         { WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 4, 4, 50, 14,
-          ID_CANCEL, ATOM_BUTTON, "Inner", NULL, 0 },
+          ID_CANCEL, ATOM_BUTTON, "&Inner", NULL, 0 },
+        { WS_CHILD | WS_VISIBLE, 4, 20, 30, 8, -1, ATOM_STATIC, "&Field:",
+          NULL, 0 },
+        { WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER, 40, 20, 40, 12,
+          ID_EDIT1, ATOM_EDIT, "", NULL, 0 },
     };
     static unsigned char top_tmpl[1024], page_tmpl[1024];
     build_dialog_template(top_tmpl, sizeof(top_tmpl),
@@ -194,7 +198,7 @@ static void test_child_dialog(void)
                           outer, 1);
     build_dialog_template(page_tmpl, sizeof(page_tmpl),
                           WS_CHILD | WS_VISIBLE | DS_CONTROL, 100, 40, "",
-                          inner, 1);
+                          inner, 3);
     HWND dlg = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)top_tmpl,
                                           NULL, NULL, 0);
     HWND page = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)page_tmpl,
@@ -211,6 +215,10 @@ static void test_child_dialog(void)
     SetFocus(ok);
     CHECK(ween_tab_next(dlg, ok, 1) == inner_button,
           "Tab walks from the dialog into its DS_CONTROL page");
+    CHECK(ween_mnemonic_target(dlg, 'I') == inner_button,
+          "and so does an access key, to a control on the page");
+    CHECK(ween_mnemonic_target(dlg, 'f') == GetDlgItem(page, ID_EDIT1),
+          "a label's access key goes to the control after it");
     DestroyWindow(dlg);
 }
 

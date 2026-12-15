@@ -1481,8 +1481,25 @@ static char mnemonic_of(const struct ween_wnd *w)
 }
 
 /* Alt+key: the control whose label marks that letter takes the key. A button
- * is clicked; anything else just takes the focus, which is what win32 does
- * with a static label's mnemonic pointing at the control after it. */
+ * is clicked; anything else just takes the focus; a static label hands its
+ * key to the control after it, as win32 does.
+ *
+ * **The search goes into a DS_CONTROL page, as Tab does.** A tabbed dialog
+ * keeps each page's controls in a child dialog; searching only the frame's
+ * own children left every underlined letter on the page dead (Office's
+ * Customize, Alt+S on its Options page). Win32's IsDialogMessage walks into
+ * WS_EX_CONTROLPARENT children for mnemonics the same way. */
+static HWND after_label(HWND label)
+{
+    for (struct ween_wnd *c = label->next_sibling; c; c = c->next_sibling) {
+        if (!c->visible || (c->style & WS_DISABLED))
+            continue;
+        if (!(SendMessageA(c, WM_GETDLGCODE, 0, 0) & DLGC_STATIC))
+            return c;
+    }
+    return NULL;
+}
+
 HWND ween_mnemonic_target(HWND parent, unsigned ch)
 {
     if (ch >= 'A' && ch <= 'Z')
@@ -1490,8 +1507,23 @@ HWND ween_mnemonic_target(HWND parent, unsigned ch)
     for (struct ween_wnd *c = parent->first_child; c; c = c->next_sibling) {
         if (!c->visible || (c->style & WS_DISABLED))
             continue;
-        if (mnemonic_of(c) == (char)ch)
+        /* **A label's key is the next control's.** "&Name:" over a field
+         * puts the caret in the field; the label itself cannot hold the
+         * focus. A label with nothing after it gives nothing. */
+        if (mnemonic_of(c) == (char)ch) {
+            if (SendMessageA(c, WM_GETDLGCODE, 0, 0) & DLGC_STATIC) {
+                HWND next = after_label(c);
+                if (next)
+                    return next;
+                continue;
+            }
             return c;
+        }
+        if (c->ex_style & WS_EX_CONTROLPARENT) {
+            HWND inner = ween_mnemonic_target(c, ch);
+            if (inner)
+                return inner;
+        }
     }
     return NULL;
 }
@@ -4769,6 +4801,11 @@ static LRESULT button_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 static LRESULT static_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    /* A label says it is one, so that its access key goes to the control
+     * after it (ween_mnemonic_target) -- found by asking, as win32 does, so
+     * that a subclassed label is still a label. */
+    case WM_GETDLGCODE:
+        return DLGC_STATIC;
     case STM_SETICON: {
         /* The picture this one shows. A label with SS_ICON is how a dialog
          * puts a picture beside a group of things without drawing it itself
