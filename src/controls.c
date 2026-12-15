@@ -2324,12 +2324,12 @@ static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         draw_item(wnd, dc, it->item[i], 0, y, width, ih, i == it->cursel);
     }
     if (sb) {
+        /* the range a click works in: the items, a page of them shown */
         int visible = (r.bottom - r.top) / ih;
-        int maxpos = it && it->count > visible ? it->count - visible : 0;
         ween_draw_scrollbar(&top->surface, ox + width, oy, sb,
                             lb_bar_h(wnd, r.bottom - r.top), 1, 1,
                             it ? it->top : 0, visible, 0,
-                            maxpos ? maxpos : (it ? it->count - 1 : 0));
+                            it ? it->count - 1 : 0);
     }
 }
 

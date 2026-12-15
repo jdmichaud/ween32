@@ -64,7 +64,7 @@ int main(void)
     RegisterClassA(&wc);
 
     HWND host = CreateWindowExA(0, "weenownerdraw", "owner draw",
-                                WS_POPUP | WS_VISIBLE, 0, 0, 200, 200, NULL,
+                                WS_POPUP | WS_VISIBLE, 0, 0, 200, 300, NULL,
                                 NULL, NULL, NULL);
     HWND list = CreateWindowExA(0, "LISTBOX", "",
                                 WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWFIXED |
@@ -86,6 +86,37 @@ int main(void)
           "a row is as high as LB_SETITEMHEIGHT and as wide as the box");
     CHECK(SendMessageA(list, LB_GETITEMHEIGHT, 0, 0) == 16,
           "the height asked for is the height kept");
+
+    /* 24 rows of 14 in a box 210 high: the thumb is 15/24 of the track,
+     * as Office's Customize list shows it (178 px of track, 111 of thumb) */
+    {
+        HWND tall = CreateWindowExA(0, "LISTBOX", "",
+                                    WS_CHILD | WS_VISIBLE | WS_VSCROLL |
+                                        LBS_NOINTEGRALHEIGHT,
+                                    10, 0, 120, 210, host, NULL, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)tall);
+        int ox, oy, x, y, first = -1, last = -1;
+        SendMessageA(tall, LB_SETITEMHEIGHT, 0, 14);
+        for (int i = 0; i < 24; i++)
+            SendMessageA(tall, LB_ADDSTRING, 0, (LPARAM) "row");
+        InvalidateRect(tall, NULL, TRUE);
+        UpdateWindow(tall);
+        ween_client_origin(tall, &ox, &oy);
+        x = ox + 120 - ween_scroll_metric() / 2;
+        /* the thumb: a light row, a white one, ..., a dark one */
+        for (y = oy + ween_scroll_metric(); y < oy + 210; y++) {
+            ween_color px = top->surface.px[y * top->surface.w + x];
+            if ((px & 0xFFFFFF) == 0xFFFFFF && first < 0)
+                first = y;
+            if (first >= 0 && (px & 0xFFFFFF) == 0x404040) {
+                last = y;
+                break;
+            }
+        }
+        CHECK(first == oy + 17 && last - (first - 1) + 1 == 111,
+              "a list box's thumb is its page over its items");
+        DestroyWindow(tall);
+    }
 
     /* a button the parent draws: the whole of it, and its state */
     HWND button = CreateWindowExA(0, "BUTTON", "", WS_CHILD | WS_VISIBLE |
