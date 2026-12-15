@@ -714,11 +714,15 @@ static int wide_len(const WCHAR *s)
  * scratch surface, then each inked pixel is put down turned about the
  * reference point, as GDI turns the cell. At 2700 (a quarter clockwise) the
  * text reads downwards and its cell lies left of x; at 900 it reads upwards
- * and its cell lies right of x. */
-static BOOL text_out_turned(HDC dc, const ween_strike *f, int x, int y,
+ * and its cell lies right of x. A half turn keeps the level widths. */
+static BOOL text_out_turned(HDC dc, const ween_strike *level, int x, int y,
                             LPCWSTR text, int len, int angle)
 {
     const ween_color none = 0x01000000; /* not a colour: no ink */
+    /* Laid out with the widths Windows gives the font turned, when the font
+     * has them: the glyphs are the level ones, the pen moves further. */
+    ween_strike turned = angle == 1800 ? *level : ween_strike_turned(level);
+    const ween_strike *f = &turned;
     int w = ween_strike_text_width_w(f, text, len);
     int h = f->cell_h ? f->cell_h : f->ascent - f->descent;
     ween_surface s = { 0 };
@@ -793,7 +797,15 @@ BOOL GetTextExtentPoint32W(HDC dc, LPCWSTR text, int len, SIZE *size)
         return FALSE;
     if (len < 0)
         len = wide_len(text);
-    size->cx = ween_strike_text_width_w(f, text, len);
+    /* A font turned a quarter is measured with its turned widths, as
+     * Windows measures it. */
+    if (dc->font_obj && (dc->font_obj->font_escapement == 900 ||
+                         dc->font_obj->font_escapement == 2700)) {
+        ween_strike turned = ween_strike_turned(f);
+        size->cx = ween_strike_text_width_w(&turned, text, len);
+    } else {
+        size->cx = ween_strike_text_width_w(f, text, len);
+    }
     size->cy = f->cell_h ? f->cell_h : f->ascent - f->descent;
     return TRUE;
 }

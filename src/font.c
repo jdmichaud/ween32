@@ -39,6 +39,29 @@ static size_t find_table(const unsigned char *ttf, const char tag[4])
     return 0;
 }
 
+/* The record of a table of the hdmx layout for one size: the offset of its
+ * widths, one byte per glyph, and their count; 0 when there is none. */
+static size_t device_widths(const unsigned char *ttf, size_t len,
+                            const char *tag, int ppem, int *count)
+{
+    size_t hx = find_table(ttf, tag);
+    *count = 0;
+    if (!hx || hx + 8 > len)
+        return 0;
+    int records = (int16_t)rd16(ttf, hx + 2);
+    uint32_t size = rd32(ttf, hx + 4);
+    for (int r = 0; r < records && size > 2; r++) {
+        size_t rec = hx + 8 + (size_t)r * size;
+        if (rec + size > len)
+            break;
+        if (ttf[rec] == ppem) {
+            *count = (int)size - 2;
+            return rec + 2;
+        }
+    }
+    return 0;
+}
+
 int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int ppem)
 {
     memset(f, 0, sizeof(*f));
@@ -108,25 +131,14 @@ int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int p
      * them, as GDI does: the outline cannot give every size its widths when
      * the sizes were hinted apart (Tahoma's 'm' is 8 px at 11 ppem but 11 at
      * 13, which no one hmtx advance rounds to). */
-    f->hdmx = 0;
-    f->nhdmx = 0;
-    {
-        size_t hx = find_table(ttf, "hdmx");
-        if (hx && hx + 8 <= len) {
-            int records = (int16_t)rd16(ttf, hx + 2);
-            uint32_t size = rd32(ttf, hx + 4);
-            for (int r = 0; r < records && size > 2; r++) {
-                size_t rec = hx + 8 + (size_t)r * size;
-                if (rec + size > len)
-                    break;
-                if (ttf[rec] == f->ppem) {
-                    f->hdmx = rec + 2;
-                    f->nhdmx = (int)size - 2;
-                    break;
-                }
-            }
-        }
-    }
+    f->hdmx = device_widths(ttf, len, "hdmx", f->ppem, &f->nhdmx);
+    /* Text turned a quarter: Windows lays TrueType text out turned with
+     * widths of its own, hinted in the turned grid (Tahoma's 'i' is 2 px
+     * level but 3 turned). They are not in any table of a font as shipped;
+     * a font that carries them for a size holds them in a private table of
+     * the hdmx layout, 'tdmx'. Drawing a font turned asks for them with
+     * ween_strike_turned. */
+    f->tdmx = device_widths(ttf, len, "tdmx", f->ppem, &f->ntdmx);
 
     /* The cell height (GDI's tmAscent/tmDescent) comes from the scaled hhea
      * metrics, not the strike (whose descender some fonts leave at 0). */
@@ -242,12 +254,30 @@ static int blank_advance(void)
  * fonts map the Basic Multilingual Plane only); the byte functions take
  * their bytes in code page 1252 and go through the same code. */
 
+/* The advance of a glyph as drawn: the strike's own, or the font's turned
+ * width when the strike is drawn turned and the font has one. */
+static int drawn_advance(const ween_strike *f, uint16_t gi, int adv)
+{
+    if (f->turned && f->tdmx && gi < f->ntdmx)
+        return f->ttf[f->tdmx + gi] + f->embolden;
+    return adv + f->embolden;
+}
+
 int ween_strike_cp_advance(const ween_strike *f, uint16_t cp)
 {
     ween_glyph g;
-    if (!glyph_bitmap(f, glyph_index(f, cp), &g))
-        return blank_advance();
-    return g.adv + f->embolden;
+    uint16_t gi = glyph_index(f, cp);
+    if (!glyph_bitmap(f, gi, &g))
+        return f->turned && f->tdmx && gi < f->ntdmx ? drawn_advance(f, gi, 0)
+                                                    : blank_advance();
+    return drawn_advance(f, gi, g.adv);
+}
+
+ween_strike ween_strike_turned(const ween_strike *f)
+{
+    ween_strike t = *f;
+    t.turned = 1;
+    return t;
 }
 
 int ween_strike_char_advance(const ween_strike *f, unsigned char c)
@@ -332,8 +362,9 @@ static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
                      int italic)
 {
     ween_glyph g;
-    if (!glyph_bitmap(f, glyph_index(f, cp), &g))
-        return blank_advance();
+    uint16_t gi = glyph_index(f, cp);
+    if (!glyph_bitmap(f, gi, &g))
+        return ween_strike_cp_advance(f, cp);
     int top = baseline - g.by;
     int left = pen_x + g.bx;
     for (int row = 0; row < g.h; row++) {
@@ -351,7 +382,7 @@ static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
             }
         }
     }
-    return g.adv + f->embolden;
+    return drawn_advance(f, gi, g.adv);
 }
 
 /* A line of text is drawn a pixel at a time, so a line that is nowhere near

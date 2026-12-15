@@ -200,9 +200,18 @@ typedef struct {
      * byte per glyph, what GDI measures with instead of the outline. */
     size_t hdmx;
     int nhdmx;
+    /* The widths of the size drawn turned a quarter (the private 'tdmx'
+     * table, hdmx layout), and whether this copy of the strike draws turned
+     * (ween_strike_turned): its advances are then those widths. */
+    size_t tdmx;
+    int ntdmx;
+    int turned;
 } ween_strike;
 
 int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int ppem);
+/* A copy of the strike that lays text out as Windows lays it out turned a
+ * quarter: with the font's turned widths, when it has them. */
+ween_strike ween_strike_turned(const ween_strike *f);
 int ween_strike_text_width(const ween_strike *f, const char *s, int len);
 /* Text with the two styles the glyphs do not hold: slanted, and ruled under
  * on the row below the baseline. */

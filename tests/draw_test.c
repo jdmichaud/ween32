@@ -16,6 +16,9 @@
 
 #include "../src/ween_internal.h"
 
+extern unsigned char ween_tahoma_ttf[];
+extern unsigned int ween_tahoma_ttf_len;
+
 static int g_failures = 0;
 
 #define CHECK(cond, name)                                                      \
@@ -554,6 +557,115 @@ static void test_turned_text(void)
     DeleteDC(dc);
 }
 
+static void put16(unsigned char *p, unsigned v)
+{
+    p[0] = (unsigned char)(v >> 8);
+    p[1] = (unsigned char)v;
+}
+
+static void put32(unsigned char *p, unsigned long v)
+{
+    put16(p, (unsigned)(v >> 16));
+    put16(p + 2, (unsigned)v);
+}
+
+/* A copy of the built-in Tahoma with a 'tdmx' table appended: the widths
+ * of the font turned a quarter at 11 ppem, every glyph 9. */
+static unsigned char *tahoma_with_turned_widths(size_t *len)
+{
+    const unsigned char *t = ween_tahoma_ttf;
+    unsigned n = (unsigned)(t[4] << 8 | t[5]);
+    unsigned glyphs = 0;
+    for (unsigned i = 0; i < n; i++)
+        if (!memcmp(t + 12 + 16 * i, "maxp", 4)) {
+            const unsigned char *e = t + 12 + 16 * i;
+            unsigned long off = (unsigned long)e[8] << 24 | e[9] << 16 | e[10] << 8 | e[11];
+            glyphs = (unsigned)(t[off + 4] << 8 | t[off + 5]);
+        }
+    size_t record = (2 + glyphs + 3) / 4 * 4;
+    size_t body = ween_tahoma_ttf_len + 16; /* the directory grows by one */
+    size_t table = 8 + record;
+    unsigned char *f = calloc(1, body + table);
+    memcpy(f, t, 12 + 16 * n);
+    memcpy(f + 12 + 16 * (n + 1), t + 12 + 16 * n,
+           ween_tahoma_ttf_len - 12 - 16 * n);
+    put16(f + 4, n + 1);
+    for (unsigned i = 0; i < n; i++) {
+        unsigned char *e = f + 12 + 16 * i;
+        unsigned long off = (unsigned long)e[8] << 24 | e[9] << 16 | e[10] << 8 | e[11];
+        put32(e + 8, off + 16);
+    }
+    unsigned char *e = f + 12 + 16 * n;
+    memcpy(e, "tdmx", 4);
+    put32(e + 8, body);
+    put32(e + 12, table);
+    unsigned char *x = f + body;
+    put16(x + 2, 1);
+    put32(x + 4, record);
+    x[8] = 11;
+    x[9] = 9;
+    memset(x + 10, 9, glyphs);
+    *len = body + table;
+    return f;
+}
+
+/* Windows lays text turned a quarter out with widths of its own, which a
+ * font may carry in a 'tdmx' table: turned text is then measured and drawn
+ * with them, level text and text turned upside down are not. */
+static void test_turned_widths(void)
+{
+    enum { W = 64, H = 64, X = 40, Y = 8 };
+    size_t len;
+    unsigned char *bytes = tahoma_with_turned_widths(&len);
+    DWORD count = 0;
+    HANDLE added = AddFontMemResourceEx(bytes, (DWORD)len, NULL, &count);
+    CHECK(added && count == 1, "a Tahoma with turned widths is added");
+    HDC dc = scratch(W, H, NULL);
+    LOGFONTA lf = { 0 };
+    lf.lfHeight = -11;
+    lf.lfWeight = FW_NORMAL;
+    strcpy(lf.lfFaceName, "Tahoma");
+    HFONT flat = CreateFontIndirectA(&lf);
+    lf.lfEscapement = 2700;
+    HFONT down = CreateFontIndirectA(&lf);
+    lf.lfEscapement = 1800;
+    HFONT over = CreateFontIndirectA(&lf);
+    SIZE level = { 0 }, turned = { 0 }, half = { 0 };
+    SelectObject(dc, flat);
+    GetTextExtentPoint32A(dc, "ili", 3, &level);
+    SelectObject(dc, down);
+    GetTextExtentPoint32A(dc, "ili", 3, &turned);
+    SelectObject(dc, over);
+    GetTextExtentPoint32A(dc, "ili", 3, &half);
+    CHECK(turned.cx == 27, "text turned a quarter is measured with the turned widths");
+    CHECK(level.cx != 27 && half.cx == level.cx,
+          "level text and text upside down are not");
+
+    SelectObject(dc, down);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    fill_white(dc, W, H);
+    TextOutA(dc, X, Y, "ili", 3);
+    int rows[3] = { -1, -1, -1 }, k = 0, prev = 0;
+    for (int y = 0; y < H && k < 3; y++) {
+        int ink = 0;
+        for (int x = 0; x < W; x++)
+            ink |= GetPixel(dc, x, y) == RGB(0, 0, 0);
+        if (ink && !prev)
+            rows[k++] = y;
+        prev = ink;
+    }
+    CHECK(rows[0] >= Y && rows[1] - rows[0] == 9 && rows[2] - rows[1] == 9,
+          "and drawn with them: each letter 9 down from the one before");
+    SelectObject(dc, flat);
+    DeleteObject(down);
+    DeleteObject(over);
+    DeleteObject(flat);
+    DeleteDC(dc);
+    RemoveFontMemResourceEx(added);
+    free(bytes);
+}
+
 int main(void)
 {
     setenv("WEEN32_HEADLESS", "1", 1);
@@ -571,6 +683,7 @@ int main(void)
     test_pattern_brush();
     test_ctlcolor_scrollbar();
     test_turned_text();
+    test_turned_widths();
     printf(g_failures ? "%d failure(s)\n" : "draw_test: all passed\n",
            g_failures);
     return g_failures ? 1 : 0;
