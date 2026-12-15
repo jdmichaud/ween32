@@ -501,6 +501,8 @@ HCURSOR SetCursor(HCURSOR cursor);
  * is then cut off by the bottom, which is what the box under an address bar
  * does. */
 #define LBS_NOINTEGRALHEIGHT 0x0100L
+#define LBS_OWNERDRAWFIXED 0x0010L
+#define LBS_HASSTRINGS 0x0040L
 #define LB_ADDSTRING 0x0180
 #define LB_INSERTSTRING 0x0181
 #define LB_DELETESTRING 0x0182

@@ -2275,6 +2275,35 @@ static int lb_bar_h(HWND wnd, int client_h)
     return ween_corner_taken(wnd) ? client_h - ween_scroll_metric() : client_h;
 }
 
+/* A list whose owner draws its rows (LBS_OWNERDRAWFIXED): the box keeps the
+ * strings, the selection and the scrolling, and hands the parent each row's
+ * rectangle, as the check list of a Customize dialog or a list of pictures
+ * wants. The rows are as high as LB_SETITEMHEIGHT says; WM_MEASUREITEM is not
+ * sent, so a program sets the height after making the box. */
+static int lb_owner_drew(HWND wnd, HDC dc, int i, int y, int width, int h,
+                         int selected)
+{
+    DRAWITEMSTRUCT di;
+    if (!(wnd->style & LBS_OWNERDRAWFIXED) || !wnd->parent)
+        return 0;
+    memset(&di, 0, sizeof di);
+    di.CtlType = ODT_LISTBOX;
+    di.CtlID = (UINT)wnd->id;
+    di.itemID = (UINT)i;
+    di.itemAction = ODA_DRAWENTIRE;
+    di.itemState = (selected ? ODS_SELECTED : 0) |
+                   (selected && GetFocus() == wnd ? ODS_FOCUS : 0);
+    di.hwndItem = wnd;
+    di.hDC = dc;
+    di.rcItem.left = 0;
+    di.rcItem.top = y;
+    di.rcItem.right = width;
+    di.rcItem.bottom = y + h;
+    di.itemData = (UINT_PTR)i;
+    SendMessageA(wnd->parent, WM_DRAWITEM, (WPARAM)wnd->id, (LPARAM)&di);
+    return 1;
+}
+
 static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
 {
     ween_items *it = items_of(wnd);
@@ -2289,6 +2318,8 @@ static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     for (int i = 0; it && i < it->count; i++) {
         int y = (i - it->top) * ih;
         if (y + ih <= 0 || y >= r.bottom)
+            continue;
+        if (lb_owner_drew(wnd, dc, i, y, width, ih, i == it->cursel))
             continue;
         draw_item(wnd, dc, it->item[i], 0, y, width, ih, i == it->cursel);
     }

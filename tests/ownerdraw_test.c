@@ -1,0 +1,84 @@
+/* A list box whose owner draws its rows (LBS_OWNERDRAWFIXED): the parent is
+ * handed each visible row, as high as LB_SETITEMHEIGHT says, with the
+ * selected one marked. Headless, so CI runs it. */
+
+#define _POSIX_C_SOURCE 200112L /* setenv */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../src/ween_internal.h"
+
+static int g_failures = 0;
+
+#define CHECK(cond, name)                                                      \
+    do {                                                                       \
+        if (cond) {                                                            \
+            printf("ok   %s\n", name);                                         \
+        } else {                                                               \
+            printf("FAIL %s\n", name);                                         \
+            g_failures++;                                                      \
+        }                                                                      \
+    } while (0)
+
+enum { ID_LIST = 100 };
+
+static int g_drawn, g_selected_drawn, g_bad_type;
+static RECT g_second;
+
+static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_DRAWITEM) {
+        const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
+        if (di->CtlType != ODT_LISTBOX || di->CtlID != ID_LIST)
+            g_bad_type++;
+        g_drawn++;
+        if (di->itemState & ODS_SELECTED)
+            g_selected_drawn = (int)di->itemID;
+        if (di->itemID == 1)
+            g_second = di->rcItem;
+        return TRUE;
+    }
+    return DefWindowProcA(w, msg, wp, lp);
+}
+
+int main(void)
+{
+    setenv("WEEN32_DPI", "96", 1);
+    ween_active_backend = ween_backend_headless();
+
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = host_proc;
+    wc.lpszClassName = "weenownerdraw";
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    RegisterClassA(&wc);
+
+    HWND host = CreateWindowExA(0, "weenownerdraw", "owner draw",
+                                WS_POPUP | WS_VISIBLE, 0, 0, 200, 200, NULL,
+                                NULL, NULL, NULL);
+    HWND list = CreateWindowExA(0, "LISTBOX", "",
+                                WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWFIXED |
+                                    LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT,
+                                10, 10, 120, 50, host,
+                                (HMENU)(UINT_PTR)ID_LIST, NULL, NULL);
+    SendMessageA(list, LB_SETITEMHEIGHT, 0, 16);
+    for (int i = 0; i < 6; i++)
+        SendMessageA(list, LB_ADDSTRING, 0, (LPARAM) "row");
+    SendMessageA(list, LB_SETCURSEL, 2, 0);
+    InvalidateRect(list, NULL, TRUE);
+    UpdateWindow(list);
+
+    CHECK(g_bad_type == 0, "each row is a list box row of its control");
+    CHECK(g_drawn == 4, "the rows in view are handed to the owner, and only they");
+    CHECK(g_selected_drawn == 2, "the selected row says so");
+    CHECK(g_second.top == 16 && g_second.bottom == 32 && g_second.left == 0 &&
+              g_second.right == 120,
+          "a row is as high as LB_SETITEMHEIGHT and as wide as the box");
+    CHECK(SendMessageA(list, LB_GETITEMHEIGHT, 0, 0) == 16,
+          "the height asked for is the height kept");
+
+    DestroyWindow(host);
+    return g_failures ? 1 : 0;
+}
