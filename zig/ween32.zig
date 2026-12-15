@@ -751,6 +751,37 @@ pub const CHOOSECOLORA = extern struct {
 
 pub extern fn GetOpenFileNameA(ofn: *OPENFILENAMEA) callconv(.c) BOOL;
 pub extern fn GetSaveFileNameA(ofn: *OPENFILENAMEA) callconv(.c) BOOL;
+
+/// The file boxes for a Unicode program: paths in UTF-16 (through UTF-8 on
+/// disk), the title and the filter shown in the ANSI code page.
+pub const OPENFILENAMEW = extern struct {
+    lStructSize: DWORD = @sizeOf(OPENFILENAMEW),
+    hwndOwner: ?HWND = null,
+    hInstance: HINSTANCE = null,
+    lpstrFilter: ?[*:0]const u16 = null,
+    lpstrCustomFilter: ?[*]u16 = null,
+    nMaxCustFilter: DWORD = 0,
+    nFilterIndex: DWORD = 1,
+    lpstrFile: [*]u16,
+    nMaxFile: DWORD,
+    lpstrFileTitle: ?[*]u16 = null,
+    nMaxFileTitle: DWORD = 0,
+    lpstrInitialDir: ?[*:0]const u16 = null,
+    lpstrTitle: ?[*:0]const u16 = null,
+    Flags: DWORD = 0,
+    nFileOffset: WORD = 0,
+    nFileExtension: WORD = 0,
+    lpstrDefExt: ?[*:0]const u16 = null,
+    lCustData: LPARAM = 0,
+    lpfnHook: ?*const fn (HWND, UINT, WPARAM, LPARAM) callconv(.c) INT_PTR = null,
+    lpTemplateName: ?[*:0]const u16 = null,
+    pvReserved: ?*anyopaque = null,
+    dwReserved: DWORD = 0,
+    FlagsEx: DWORD = 0,
+};
+
+pub extern fn GetOpenFileNameW(ofn: *OPENFILENAMEW) callconv(.c) BOOL;
+pub extern fn GetSaveFileNameW(ofn: *OPENFILENAMEW) callconv(.c) BOOL;
 pub extern fn ChooseColorA(cc: *CHOOSECOLORA) callconv(.c) BOOL;
 
 // ---- COMCTL32 ------------------------------------------------------------

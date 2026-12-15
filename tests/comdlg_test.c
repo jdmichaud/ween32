@@ -46,6 +46,14 @@ static int g_failures = 0;
 #define DLG_FIELD_Y 30
 #define DLG_LUM_X 429
 
+static size_t wcslen16(const WCHAR *s)
+{
+    size_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
 static void click(int x, int y)
 {
     ween_event ev;
@@ -826,6 +834,61 @@ int main(void)
         CHECK(GetOpenFileNameA(&ofn) == FALSE && file[0] == 0,
               "Escape answers FALSE and writes nothing, so the three above "
               "are reporting on something");
+
+        /* **The Unicode box.** The same box underneath, so what it adds is
+         * the carrying: a name outside Latin-1 typed into the field comes
+         * back as UTF-16, its offsets counted in WCHARs, and the file on
+         * disk is the one with the UTF-8 name. */
+        {
+            char greek[600];
+            WCHAR wfile[300], wtitle[64], wdir[512];
+            /* "αβ.csv": alpha and beta, two bytes each in UTF-8. */
+            static const char name8[] = "\xce\xb1\xce\xb2.csv";
+            static const WCHAR wfilter[] = { 'C', 'S', 'V', 0, '*', '.', 'c', 's', 'v', 0, 0 };
+            OPENFILENAMEW wo;
+            snprintf(greek, sizeof greek, "%s/%s", dir, name8);
+            MultiByteToWideChar(CP_UTF8, 0, dir, -1, wdir, 512);
+            /* Typed as the full path, so no keyboard has to spell alpha: the
+             * field takes a path in UTF-8 as the A box does. */
+            {
+                WCHAR wtyped[600];
+                char typed8[600];
+                MultiByteToWideChar(CP_UTF8, 0, greek, -1, wtyped, 600);
+                memset(&wo, 0, sizeof wo);
+                wo.lStructSize = sizeof wo;
+                memcpy(wfile, wtyped, sizeof wfile);
+                wo.lpstrFile = wfile;
+                wo.nMaxFile = 300;
+                wo.lpstrFileTitle = wtitle;
+                wo.nMaxFileTitle = 64;
+                wo.lpstrFilter = wfilter;
+                wo.lpstrInitialDir = wdir;
+                key(VK_RETURN);
+                CHECK(GetSaveFileNameW(&wo) == TRUE,
+                      "the Unicode Save box takes a name already in its field");
+                WideCharToMultiByte(CP_UTF8, 0, wfile, -1, typed8, sizeof typed8, NULL, NULL);
+                CHECK(strcmp(typed8, greek) == 0,
+                      "and hands back the same name, outside Latin-1 and all");
+                CHECK(wtitle[0] == 0x3B1 && wtitle[1] == 0x3B2 && wtitle[2] == '.',
+                      "the title is the name alone, in UTF-16");
+                CHECK(wo.nFileOffset == (WORD)(wcslen16(wfile) - 6) &&
+                          wo.nFileExtension == (WORD)(wcslen16(wfile) - 3),
+                      "and the offsets count WCHARs, not bytes");
+            }
+            /* Too small a buffer: FALSE, as the machine's box says. */
+            {
+                WCHAR tiny[4] = { 'a', 0 };
+                memset(&wo, 0, sizeof wo);
+                wo.lStructSize = sizeof wo;
+                wo.lpstrFile = tiny;
+                wo.nMaxFile = 4;
+                wo.lpstrInitialDir = wdir;
+                type_text("long enough.csv");
+                key(VK_RETURN);
+                CHECK(GetSaveFileNameW(&wo) == FALSE,
+                      "a name the buffer cannot hold answers FALSE");
+            }
+        }
 
         unlink(want);
         unlink(typed);

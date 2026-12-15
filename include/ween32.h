@@ -2169,6 +2169,7 @@ typedef struct tagOFNA {
 BOOL GetOpenFileNameA(OPENFILENAMEA *ofn);
 BOOL GetSaveFileNameA(OPENFILENAMEA *ofn);
 
+
 typedef struct tagCHOOSECOLORA {
     DWORD lStructSize;
     HWND hwndOwner;
@@ -3166,6 +3167,41 @@ int MultiByteToWideChar(UINT page, DWORD flags, LPCSTR in, int in_len,
 int WideCharToMultiByte(UINT page, DWORD flags, LPCWSTR in, int in_len,
                         LPSTR out, int out_len, LPCSTR default_char,
                         BOOL *used_default);
+
+/* The file boxes for a Unicode program (GetOpenFileNameA above). They are the A boxes underneath:
+ * the paths -- the name field, the initial directory, the name and the title
+ * handed back -- go through UTF-8, which is what a file name on disk is
+ * here, so any name comes back as it is on disk; what is only shown (the
+ * title, the filter, the default extension) goes through CP_ACP, the
+ * character set the boxes draw in. */
+typedef struct tagOFNW {
+    DWORD lStructSize;
+    HWND hwndOwner;
+    HINSTANCE hInstance;
+    LPCWSTR lpstrFilter;
+    LPWSTR lpstrCustomFilter;
+    DWORD nMaxCustFilter;
+    DWORD nFilterIndex;
+    LPWSTR lpstrFile;
+    DWORD nMaxFile;
+    LPWSTR lpstrFileTitle;
+    DWORD nMaxFileTitle;
+    LPCWSTR lpstrInitialDir;
+    LPCWSTR lpstrTitle;
+    DWORD Flags;
+    WORD nFileOffset;
+    WORD nFileExtension;
+    LPCWSTR lpstrDefExt;
+    LPARAM lCustData;
+    void *lpfnHook;
+    LPCWSTR lpTemplateName;
+    void *pvReserved;
+    DWORD dwReserved;
+    DWORD FlagsEx;
+} OPENFILENAMEW, *LPOPENFILENAMEW;
+
+BOOL GetOpenFileNameW(OPENFILENAMEW *ofn);
+BOOL GetSaveFileNameW(OPENFILENAMEW *ofn);
 
 HANDLE CreateFileA(LPCSTR name, DWORD access, DWORD share, void *security,
                    DWORD disposition, DWORD flags, HANDLE template_file);

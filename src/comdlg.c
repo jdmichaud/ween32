@@ -1443,6 +1443,112 @@ BOOL GetSaveFileNameA(OPENFILENAMEA *ofn)
     return run_file_dialog(ofn, 1);
 }
 
+/* ---- the Unicode file boxes ------------------------------------------------
+ *
+ * The A boxes, with the strings carried across: paths through UTF-8, which is
+ * what a name on disk is here, so a name comes back exactly as it is on disk
+ * whatever it is spelt in; what is only shown through CP_ACP, which is what
+ * the box draws in. */
+
+/* `len` WCHARs, or up to and with the terminator when it is -1, as a new
+ * string in `page`. NULL for NULL, and when memory runs out. */
+static char *narrow(LPCWSTR in, int len, UINT page)
+{
+    int n;
+    char *out;
+    if (!in)
+        return NULL;
+    n = WideCharToMultiByte(page, 0, in, len, NULL, 0, NULL, NULL);
+    out = malloc((size_t)n + 1);
+    if (!out)
+        return NULL;
+    WideCharToMultiByte(page, 0, in, len, out, n, NULL, NULL);
+    out[n] = 0;
+    return out;
+}
+
+/* A filter is a list of strings ended by an empty one: its length in WCHARs,
+ * both terminators included. */
+static int list_length(LPCWSTR list)
+{
+    int n = 0;
+    while (list[n] || list[n + 1])
+        n++;
+    return n + 2;
+}
+
+static BOOL run_file_dialog_w(OPENFILENAMEW *w, int saving)
+{
+    OPENFILENAMEA a;
+    char *filter, *dir, *title, *ext, *file;
+    size_t room;
+    BOOL ok = FALSE;
+
+    if (!w || !w->lpstrFile || !w->nMaxFile)
+        return FALSE;
+    /* A UTF-16 unit is at most three bytes of UTF-8. */
+    room = (size_t)w->nMaxFile * 3 + 1;
+    file = calloc(room, 1);
+    filter = w->lpstrFilter ? narrow(w->lpstrFilter, list_length(w->lpstrFilter), CP_ACP) : NULL;
+    dir = narrow(w->lpstrInitialDir, -1, CP_UTF8);
+    title = narrow(w->lpstrTitle, -1, CP_ACP);
+    ext = narrow(w->lpstrDefExt, -1, CP_ACP);
+    if (file) {
+        WideCharToMultiByte(CP_UTF8, 0, w->lpstrFile, -1, file, (int)room - 1, NULL, NULL);
+        memset(&a, 0, sizeof a);
+        a.lStructSize = sizeof a;
+        a.hwndOwner = w->hwndOwner;
+        a.hInstance = w->hInstance;
+        a.lpstrFilter = filter;
+        a.nFilterIndex = w->nFilterIndex;
+        a.lpstrFile = file;
+        a.nMaxFile = (DWORD)room;
+        a.lpstrInitialDir = dir;
+        a.lpstrTitle = title;
+        a.Flags = w->Flags;
+        a.lpstrDefExt = ext;
+        a.lCustData = w->lCustData;
+        ok = run_file_dialog(&a, saving);
+    }
+    if (ok) {
+        /* The name back, in the caller's buffer: a name it cannot hold is
+         * a failure, as it is on the machine (FNERR_BUFFERTOOSMALL). */
+        int n = MultiByteToWideChar(CP_UTF8, 0, file, -1, NULL, 0);
+        if (n <= 0 || (DWORD)n > w->nMaxFile) {
+            ok = FALSE;
+        } else {
+            const char *slash = strrchr(file, '/');
+            const char *base = slash ? slash + 1 : file;
+            const char *dot = strrchr(base, '.');
+            MultiByteToWideChar(CP_UTF8, 0, file, -1, w->lpstrFile, (int)w->nMaxFile);
+            /* The offsets count WCHARs, not bytes. */
+            w->nFileOffset = (WORD)(MultiByteToWideChar(CP_UTF8, 0, file, (int)(base - file), NULL, 0));
+            w->nFileExtension = (WORD)(dot ? MultiByteToWideChar(CP_UTF8, 0, file, (int)(dot + 1 - file), NULL, 0) : 0);
+            w->nFilterIndex = a.nFilterIndex;
+            if (w->lpstrFileTitle && w->nMaxFileTitle) {
+                if (!MultiByteToWideChar(CP_UTF8, 0, base, -1, w->lpstrFileTitle, (int)w->nMaxFileTitle))
+                    w->lpstrFileTitle[0] = 0;
+            }
+        }
+    }
+    free(file);
+    free(filter);
+    free(dir);
+    free(title);
+    free(ext);
+    return ok;
+}
+
+BOOL GetOpenFileNameW(OPENFILENAMEW *ofn)
+{
+    return run_file_dialog_w(ofn, 0);
+}
+
+BOOL GetSaveFileNameW(OPENFILENAMEW *ofn)
+{
+    return run_file_dialog_w(ofn, 1);
+}
+
 /* ---- the colour dialog -------------------------------------------------- */
 
 #define IDC_COLOR_BASIC 0x0710
