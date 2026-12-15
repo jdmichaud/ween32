@@ -150,7 +150,7 @@ static void inject_script(const char *script)
                 memset(&ev, 0, sizeof(ev));
                 ev.kind = WEEN_EV_KEY;
                 ev.ch = ch;
-                ev.vk = ev.ch >= 'a' && ev.ch <= 'z' ? ev.ch - 32 : ev.ch;
+                ev.vk = ween_vk_of_ascii(ev.ch);
                 ween_headless_inject(ev);
             }
         } else if (kind == 'r' && p[1] == ':') {

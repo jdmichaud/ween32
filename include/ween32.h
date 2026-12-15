@@ -1625,6 +1625,18 @@ HINSTANCE GetModuleHandleA(LPCSTR name);
 #define VK_RIGHT 0x27
 #define VK_DOWN 0x28
 #define VK_DELETE 0x2E
+/* The punctuation keys of a US keyboard. */
+#define VK_OEM_1 0xBA      /* ; */
+#define VK_OEM_PLUS 0xBB   /* = */
+#define VK_OEM_COMMA 0xBC  /* , */
+#define VK_OEM_MINUS 0xBD  /* - */
+#define VK_OEM_PERIOD 0xBE /* . */
+#define VK_OEM_2 0xBF      /* / */
+#define VK_OEM_3 0xC0      /* ` */
+#define VK_OEM_4 0xDB      /* [ */
+#define VK_OEM_5 0xDC      /* \ */
+#define VK_OEM_6 0xDD      /* ] */
+#define VK_OEM_7 0xDE      /* ' */
 
 /* ---- system colors (indices as on Windows) ------------------------------ */
 

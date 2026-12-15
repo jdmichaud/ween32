@@ -85,6 +85,42 @@ int ween_render_dpi(void)
 /* Whether anything has been typed yet. A dialog created after it has takes
  * its keyboard cues from this, the way win32 takes them from the system's
  * own "the last thing the user did was type" flag. */
+/* The virtual key of the key that types a printable ASCII character on a US
+ * keyboard, shifted or not, or 0. A character is not its own virtual key:
+ * '.' is 0x2E, which is VK_DELETE, so a period typed into a box deleted the
+ * character after the caret before it was inserted. */
+unsigned ween_vk_of_ascii(unsigned ch)
+{
+    if (ch >= 'a' && ch <= 'z')
+        return ch - 32; /* VK codes are uppercase ASCII */
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == ' ')
+        return ch;
+    switch (ch) {
+    case ')': return '0';
+    case '!': return '1';
+    case '@': return '2';
+    case '#': return '3';
+    case '$': return '4';
+    case '%': return '5';
+    case '^': return '6';
+    case '&': return '7';
+    case '*': return '8';
+    case '(': return '9';
+    case ';': case ':': return VK_OEM_1;
+    case '=': case '+': return VK_OEM_PLUS;
+    case ',': case '<': return VK_OEM_COMMA;
+    case '-': case '_': return VK_OEM_MINUS;
+    case '.': case '>': return VK_OEM_PERIOD;
+    case '/': case '?': return VK_OEM_2;
+    case '`': case '~': return VK_OEM_3;
+    case '[': case '{': return VK_OEM_4;
+    case '\\': case '|': return VK_OEM_5;
+    case ']': case '}': return VK_OEM_6;
+    case '\'': case '"': return VK_OEM_7;
+    default: return 0;
+    }
+}
+
 int ween_kbd_used = 0;
 
 int ween_zoom(void)

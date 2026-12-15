@@ -63,10 +63,8 @@ unsigned ween_x11_keysym_to_vk(unsigned long ks)
          * keyboard, which is what happened until this was here. */
         if (ks >= 0xffbe && ks <= 0xffbe + 11)
             return (unsigned)(VK_F1 + (ks - 0xffbe));
-        if (ks >= 'a' && ks <= 'z')
-            return (unsigned)(ks - 32); /* VK codes are uppercase ASCII */
         if (ks < 128)
-            return (unsigned)ks;
+            return ween_vk_of_ascii((unsigned)ks);
         return 0;
     }
 }

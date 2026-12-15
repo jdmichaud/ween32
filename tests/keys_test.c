@@ -257,6 +257,14 @@ int main(void)
                   ween_x11_keysym_to_vk(0xffc7) == VK_F10 &&
                   ween_x11_keysym_to_vk(0xffc9) == VK_F12,
               "and the twelve of them run in order");
+        CHECK(ween_x11_keysym_to_vk('.') == VK_OEM_PERIOD &&
+                  ween_x11_keysym_to_vk(',') == VK_OEM_COMMA &&
+                  ween_x11_keysym_to_vk('-') == VK_OEM_MINUS &&
+                  ween_x11_keysym_to_vk('a') == 'A' && ween_x11_keysym_to_vk('8') == '8',
+              "punctuation comes through as its OEM key, not as VK_DELETE and the like");
+        CHECK(ween_vk_of_ascii('*') == '8' && ween_vk_of_ascii('>') == VK_OEM_PERIOD &&
+                  ween_vk_of_ascii('\t') == 0,
+              "a shifted character is the key under it");
         CHECK(ween_x11_keysym_to_vk(0xff55) == VK_PRIOR &&
                   ween_x11_keysym_to_vk(0xff56) == VK_NEXT,
               "Page Up and Page Down as well");
