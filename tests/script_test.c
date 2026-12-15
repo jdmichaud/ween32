@@ -44,8 +44,12 @@ static int g_failures = 0;
         }                                                                      \
     } while (0)
 
+static int g_alt_press = -1;
+
 static LRESULT CALLBACK host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (msg == WM_LBUTTONDOWN)
+        g_alt_press = GetKeyState(VK_MENU) < 0;
     return DefWindowProcA(wnd, msg, wp, lp);
 }
 
@@ -56,7 +60,8 @@ int main(void)
      * more. The capital spelling `K:39` is asserted by the same shape in the
      * checks that already use it; this is the one that was inert. */
     setenv("WEEN32_SCRIPT",
-           "k:36 k:39 k:39 k:39 k:39 h:s k:39 k:39 k:39 h:", 1);
+           "k:36 k:39 k:39 k:39 k:39 h:s k:39 k:39 k:39 h: "
+           "h:a d:160,120 u:160,120 h:", 1);
     ween_active_backend = ween_backend_headless();
 
     WNDCLASSA wc;
@@ -85,6 +90,8 @@ int main(void)
     printf("     selection %d..%d, want 4..7\n", lo, hi);
     CHECK(lo == 4 && hi == 7,
           "h:s holds Shift over the arrow keys, not only over the mouse");
+
+    CHECK(g_alt_press == 1, "h:a holds Alt over a mouse press (Alt+drag)");
 
     printf("%s\n", g_failures ? "script_test: FAILURES" : "script_test: all passed");
     return g_failures ? 1 : 0;

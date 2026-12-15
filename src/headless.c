@@ -71,7 +71,8 @@ const ween_surface *ween_headless_surface(void)
  *   K:N         the same with Shift held — Tab against Shift+Tab
  *   c:N / C:N   with Control, and with Control and Shift: an accelerator
  *   a:N         with Alt, which is how the menu bar is reached
- *   h:s h:c h:sc h:      hold a modifier over the presses that follow
+ *   h:s h:c h:a h:sc h:  hold a modifier over the presses that follow
+ *               (Alt only over mouse presses: Alt+drag)
  *   t:TEXT      **type it**, a character at a time. `_` is a space, `__` an
  *               underscore, and the run ends at the first real space. This
  *               is how a file name gets into a common dialog, which is the
@@ -104,7 +105,7 @@ const ween_surface *ween_headless_surface(void)
 static void inject_script(const char *script)
 {
     const char *p = script;
-    int hold_shift = 0, hold_ctrl = 0;
+    int hold_shift = 0, hold_ctrl = 0, hold_alt = 0;
     while (*p) {
         while (*p == ' ')
             p++;
@@ -222,12 +223,14 @@ static void inject_script(const char *script)
              * way a key press does", which was a claim about mouse presses
              * that read as a promise about key presses -- and the promise was
              * not kept until the key branch below was taught to look here. */
-            hold_shift = hold_ctrl = 0;
+            hold_shift = hold_ctrl = hold_alt = 0;
             for (p += 2; *p && *p != ' '; p++) {
                 if (*p == 's')
                     hold_shift = 1;
                 else if (*p == 'c')
                     hold_ctrl = 1;
+                else if (*p == 'a')
+                    hold_alt = 1;
             }
         } else if ((kind == 'd' || kind == 'u' || kind == 'm' || kind == 'D' ||
                     kind == 'U') && p[1] == ':') {
@@ -244,6 +247,7 @@ static void inject_script(const char *script)
             ev.button = (kind == 'D' || kind == 'U') ? 3 : 1;
             ev.shift = hold_shift;
             ev.ctrl = hold_ctrl;
+            ev.alt = hold_alt;
             ween_headless_inject(ev);
         } else {
             break; /* malformed: stop rather than loop */
