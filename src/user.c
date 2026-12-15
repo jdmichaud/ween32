@@ -919,6 +919,10 @@ BOOL DestroyWindow(HWND wnd)
         c->next_sibling = NULL;
         DestroyWindow(c);
     }
+    /* A window going away with the pointer lets go of it first, and hears
+     * that it has, while it can still answer. */
+    if (g_capture == wnd)
+        ReleaseCapture();
     SendMessageA(wnd, WM_DESTROY, 0, 0);
 
     /* The parent is told its child is going, while the child is still there
@@ -1417,16 +1421,25 @@ HWND ween_radio_step(HWND cur, int forward)
     return list[(idx + (forward ? 1 : n - 1)) % n];
 }
 
+/* The window that loses the pointer is told, after the change, so that
+ * GetCapture already names the new holder when it asks: that is how a drag
+ * learns it has been cut short -- a menu opened from the keyboard in the
+ * middle of it, or a box put up -- and does not go on following a pointer
+ * whose button it will never see come up. A window that takes the capture
+ * it already holds has lost nothing and hears nothing. Every change goes
+ * through here, the ones the library makes for itself included. */
 HWND SetCapture(HWND wnd)
 {
     HWND prev = g_capture;
     g_capture = wnd;
+    if (prev && prev != wnd)
+        SendMessageA(prev, WM_CAPTURECHANGED, 0, (LPARAM)wnd);
     return prev;
 }
 
 BOOL ReleaseCapture(void)
 {
-    g_capture = NULL;
+    SetCapture(NULL);
     return TRUE;
 }
 
@@ -2811,6 +2824,9 @@ static void nc_drag_size(struct ween_wnd *top, const ween_event *down, int edge)
     int zoom = ween_zoom();
     int x0 = down->x_root, y0 = down->y_root, w0 = top->w, h0 = top->h;
     int want_w = w0, want_h = h0;
+    /* USER32 runs this loop with the frame holding the pointer, and whoever
+     * held it before is told so; the four loops below all do the same. */
+    SetCapture(top);
     for (;;) {
         ween_event ev = ween_active_backend->next_event(top->backend_win, -1);
         if (ev.kind == WEEN_EV_EXPOSE) {
@@ -2852,6 +2868,7 @@ static void nc_drag_size(struct ween_wnd *top, const ween_event *down, int edge)
                 ween_flush_paint();
             }
         } else if (ev.kind == WEEN_EV_MOUSE_UP || ev.kind == WEEN_EV_END) {
+            ReleaseCapture();
             return;
         } else if (ev.kind == WEEN_EV_RESIZE) {
             resize_top(top, ev.x, ev.y);
@@ -2870,6 +2887,7 @@ static void nc_drag_caption(struct ween_wnd *top, const ween_event *down)
      * moves in screen pixels, and a step that rounds to nothing must not be
      * lost — a hundred of them are a hundred pixels. */
     int x0 = down->x_root, y0 = down->y_root, dx = 0, dy = 0;
+    SetCapture(top);
     for (;;) {
         ween_event ev = ween_active_backend->next_event(top->backend_win, -1);
         if (ev.kind == WEEN_EV_EXPOSE) {
@@ -2891,6 +2909,7 @@ static void nc_drag_caption(struct ween_wnd *top, const ween_event *down)
             dx = want_x;
             dy = want_y;
         } else if (ev.kind == WEEN_EV_MOUSE_UP || ev.kind == WEEN_EV_END) {
+            ReleaseCapture();
             return;
         }
     }
@@ -2901,6 +2920,7 @@ static void nc_drag_caption(struct ween_wnd *top, const ween_event *down)
 static void nc_track_button(struct ween_wnd *top, int which)
 {
     top->nc_button_pressed = which;
+    SetCapture(top);
     ween_damage_all(top);
     ween_flush_paint();
     for (;;) {
@@ -2922,6 +2942,7 @@ static void nc_track_button(struct ween_wnd *top, int which)
         } else if (ev.kind == WEEN_EV_MOUSE_UP || ev.kind == WEEN_EV_END) {
             int acted = top->nc_button_pressed == which;
             top->nc_button_pressed = 0;
+            ReleaseCapture();
             ween_damage_all(top);
             ween_flush_paint();
             if (acted)
@@ -2939,6 +2960,7 @@ static void nc_track_button(struct ween_wnd *top, int which)
 static void nc_track_close(struct ween_wnd *top)
 {
     top->nc_close_pressed = 1;
+    SetCapture(top);
     ween_damage_all(top);
     ween_flush_paint();
     for (;;) {
@@ -2959,6 +2981,7 @@ static void nc_track_close(struct ween_wnd *top)
         } else if (ev.kind == WEEN_EV_MOUSE_UP || ev.kind == WEEN_EV_END) {
             int fire = top->nc_close_pressed;
             top->nc_close_pressed = 0;
+            ReleaseCapture();
             ween_damage_all(top);
             ween_flush_paint();
             if (fire)
@@ -4283,9 +4306,17 @@ static LRESULT button_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
         if (wnd->style & WS_DISABLED || button_type(wnd) == BS_GROUPBOX)
             return 0;
-        g_capture = wnd;
+        SetCapture(wnd);
         wnd->pressed = 1;
         InvalidateRect(wnd, NULL, FALSE);
+        return 0;
+    case WM_CAPTURECHANGED:
+        /* Something else took the pointer while the button was held: it
+         * comes back up without firing, as USER32's button does. */
+        if (wnd->pressed) {
+            wnd->pressed = 0;
+            InvalidateRect(wnd, NULL, FALSE);
+        }
         return 0;
     case WM_MOUSEMOVE:
         if (g_capture == wnd) {
@@ -4299,9 +4330,9 @@ static LRESULT button_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONUP:
         if (g_capture == wnd) {
-            g_capture = NULL;
             int fire = wnd->pressed;
             wnd->pressed = 0;
+            ReleaseCapture();
             InvalidateRect(wnd, NULL, FALSE);
             if (fire)
                 button_click(wnd);

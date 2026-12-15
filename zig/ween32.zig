@@ -839,6 +839,7 @@ pub const MK_CONTROL = 0x0008;
 pub const CS_DBLCLKS = 0x0008;
 pub const WM_MOUSEWHEEL = 0x020A;
 pub const WM_MOUSELEAVE = 0x02A3;
+pub const WM_CAPTURECHANGED = 0x0215;
 pub const WM_CHANGEUISTATE = 0x0127;
 pub const WM_UPDATEUISTATE = 0x0128;
 pub const WM_QUERYUISTATE = 0x0129;

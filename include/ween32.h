@@ -349,6 +349,9 @@ typedef struct tagCREATESTRUCTA {
 #define CS_DBLCLKS 0x0008
 #define WM_MOUSEWHEEL 0x020A
 #define WM_MOUSELEAVE 0x02A3
+/* Sent to the window losing the mouse capture; lParam is the new holder, or
+ * NULL when it was released. */
+#define WM_CAPTURECHANGED 0x0215
 
 /* The keyboard cues: whether the underlines under mnemonics and the focus
  * rectangles are showing. Windows keeps this per window and DefWindowProc

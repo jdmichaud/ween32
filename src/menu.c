@@ -1059,6 +1059,11 @@ static void tb_switch(menu_session *s, int index)
 
 static void session_run(menu_session *s)
 {
+    /* A menu takes the pointer for as long as it is up, for its owner, as
+     * USER32's menu loop does: a control that held it -- a drag in progress
+     * when Alt opened the bar -- is told it has lost it, and the owner is
+     * told in turn when the menu lets go. */
+    SetCapture(s->owner ? s->owner : s->level[0].wnd);
     while (!s->done && s->depth > 0) {
         ween_flush_paint();
         ween_event ev =
@@ -1204,6 +1209,7 @@ static void session_run(menu_session *s)
     }
 
     level_close_to(s, 0);
+    ReleaseCapture();
     if (s->owner) /* the menu has gone: nothing is highlighted any more */
         SendMessageA(s->owner, WM_MENUSELECT, MAKEWPARAM(0xffff, 0xffff), 0);
     if (s->bar_wnd) {
