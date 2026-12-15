@@ -549,6 +549,9 @@ pub extern fn TrackMouseEvent(track: *TRACKMOUSEEVENT) callconv(.c) BOOL;
 pub extern fn GetKeyState(vk: c_int) callconv(.c) SHORT;
 pub extern fn SetTimer(wnd: HWND, id: UINT_PTR, ms: UINT, proc: ?TIMERPROC) callconv(.c) UINT_PTR;
 pub extern fn KillTimer(wnd: HWND, id: UINT_PTR) callconv(.c) BOOL;
+/// The program itself, as a handle (null names it): what LoadCursorA and
+/// the other loaders take to read the program's own resources.
+pub extern fn GetModuleHandleA(name: ?LPCSTR) callconv(.c) HINSTANCE;
 pub extern fn LoadCursorA(inst: HINSTANCE, name: LPCSTR) callconv(.c) HCURSOR;
 /// An icon out of the script -- the name asks for an RT_GROUP_ICON, the
 /// directory of the sizes it was drawn at, and the row nearest a caption's
