@@ -1182,6 +1182,10 @@ pub const FONTENUMPROCA = *const fn (*const LOGFONTA, *const TEXTMETRICA, DWORD,
 /// other name resolves to Tahoma silently, so a longer list would be names
 /// with the same strike behind each of them.
 pub extern fn EnumFontFamiliesA(dc: ?HDC, family: ?LPCSTR, proc: FONTENUMPROCA, param: LPARAM) callconv(.c) c_int;
+/// Adds a font from memory (bytes copied); preferred to a built-in face of
+/// the same family, weight (400 or 700) and exact strike size.
+pub extern fn AddFontMemResourceEx(data: *const anyopaque, len: DWORD, reserved: ?*anyopaque, count: ?*DWORD) callconv(.c) HANDLE;
+pub extern fn RemoveFontMemResourceEx(font: HANDLE) callconv(.c) BOOL;
 pub extern fn GetTextMetricsA(dc: HDC, tm: *TEXTMETRICA) callconv(.c) BOOL;
 
 pub const RASTER_FONTTYPE = 0x0001;

@@ -1869,6 +1869,16 @@ typedef int(CALLBACK *FONTENUMPROCA)(const LOGFONTA *, const TEXTMETRICA *,
  * size; a list whose entries all measure the same is one nobody can choose
  * from. */
 int EnumFontFamiliesA(HDC dc, LPCSTR family, FONTENUMPROCA proc, LPARAM param);
+/* A font the program brings, from memory (a TrueType file with bitmap
+ * strikes, as the built-in faces are): preferred to a built-in face when its
+ * family is the face asked for, its weight the nearer of 400 and 700 to the
+ * weight asked for, and it has a strike of exactly the size asked for. The
+ * bytes are copied. Returns a handle for RemoveFontMemResourceEx, NULL if
+ * the file is not one ween32 can read; *count is the number of faces added.
+ * Register before creating windows: the GUI font is chosen again, but a
+ * window keeps the font it was given. */
+void *AddFontMemResourceEx(void *data, DWORD len, void *reserved, DWORD *count);
+BOOL RemoveFontMemResourceEx(void *font);
 
 /* What the device this DC draws on is like. The screen here is the desktop
  * and its dots per inch are the ones the whole library scales by, which is

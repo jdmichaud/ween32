@@ -5,7 +5,9 @@
  * so the library needs no files at run time; all are lazily parsed on first
  * use. */
 
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "ween_internal.h"
 
@@ -34,13 +36,181 @@ static int gui_ppem(void)
     return best;
 }
 
+/* ---- fonts a program adds (AddFontMemResourceEx) ------------------------
+ *
+ * A program that brings its own fonts registers them, and a registered face
+ * is preferred to a built-in one of the same name: when its family name is
+ * the face asked for, its weight (OS/2) is the nearer of 400 and 700 to the
+ * weight asked for, and it carries a strike of exactly the size asked for.
+ * Anything else falls to the built-in faces, as before. Programs that add
+ * nothing see no change. */
+
+enum { ADDED_MAX = 16, ADDED_PPEMS = 8 };
+
+typedef struct {
+    unsigned char *ttf; /* our copy: the caller may free its own */
+    size_t len;
+    char family[32];
+    int weight;
+    int ppems[ADDED_PPEMS];
+    int nppems;
+} added_font;
+
+static added_font g_added[ADDED_MAX];
+static int g_nadded;
+/* Bumped by each addition, so that the GUI fonts, which keep their first
+ * answer, make it again. */
+static int g_generation;
+
+static unsigned rd16be(const unsigned char *p)
+{
+    return ((unsigned)p[0] << 8) | p[1];
+}
+
+static unsigned long rd32be(const unsigned char *p)
+{
+    return ((unsigned long)rd16be(p) << 16) | rd16be(p + 2);
+}
+
+static size_t table_of(const unsigned char *ttf, size_t len, const char *tag)
+{
+    if (len < 12)
+        return 0;
+    unsigned n = rd16be(ttf + 4);
+    for (unsigned i = 0; i < n && 12 + (size_t)i * 16 + 16 <= len; i++) {
+        const unsigned char *e = ttf + 12 + (size_t)i * 16;
+        if (!memcmp(e, tag, 4)) {
+            size_t at = rd32be(e + 8);
+            return at < len ? at : 0;
+        }
+    }
+    return 0;
+}
+
+/* The family name (name id 1 of the Windows platform), in ASCII. */
+static int family_of(const unsigned char *ttf, size_t len, char *out, int cap)
+{
+    size_t n = table_of(ttf, len, "name");
+    if (!n || n + 6 > len)
+        return 0;
+    unsigned count = rd16be(ttf + n + 2);
+    size_t strings = n + rd16be(ttf + n + 4);
+    for (unsigned i = 0; i < count && n + 6 + (size_t)i * 12 + 12 <= len; i++) {
+        const unsigned char *e = ttf + n + 6 + (size_t)i * 12;
+        if (rd16be(e) != 3 || rd16be(e + 6) != 1)
+            continue;
+        unsigned bytes = rd16be(e + 8);
+        size_t at = strings + rd16be(e + 10);
+        int k = 0;
+        for (unsigned b = 0; b + 1 < bytes && at + b + 1 < len && k < cap - 1; b += 2)
+            out[k++] = (char)ttf[at + b + 1];
+        out[k] = 0;
+        return k > 0;
+    }
+    return 0;
+}
+
+void *AddFontMemResourceEx(void *data, DWORD len, void *reserved, DWORD *count)
+{
+    (void)reserved;
+    if (count)
+        *count = 0;
+    if (!data || len < 12 || g_nadded == ADDED_MAX)
+        return NULL;
+    const unsigned char *ttf = data;
+    added_font a;
+    memset(&a, 0, sizeof a);
+    size_t os2 = table_of(ttf, len, "OS/2");
+    size_t eblc = table_of(ttf, len, "EBLC");
+    if (!family_of(ttf, len, a.family, sizeof a.family) || !os2 || !eblc)
+        return NULL;
+    a.weight = (int)rd16be(ttf + os2 + 4);
+    unsigned long strikes = rd32be(ttf + eblc + 4);
+    for (unsigned long k = 0; k < strikes && a.nppems < ADDED_PPEMS; k++) {
+        size_t at = eblc + 8 + k * 48 + 45; /* ppemY */
+        if (at < len)
+            a.ppems[a.nppems++] = ttf[at];
+    }
+    a.ttf = malloc(len);
+    if (!a.ttf)
+        return NULL;
+    memcpy(a.ttf, ttf, len);
+    a.len = len;
+    g_added[g_nadded] = a;
+    g_nadded++;
+    g_generation++;
+    if (count)
+        *count = 1;
+    return &g_added[g_nadded - 1];
+}
+
+/* The data stays: strikes made from it may still be selected in a DC. The
+ * face is no longer chosen for new fonts. */
+BOOL RemoveFontMemResourceEx(void *font)
+{
+    for (int i = 0; i < g_nadded; i++)
+        if (font == (void *)&g_added[i] && g_added[i].family[0]) {
+            g_added[i].family[0] = 0;
+            g_generation++;
+            return TRUE;
+        }
+    return FALSE;
+}
+
+/* The added font for a face, weight and size, or NULL. */
+static const added_font *added_for(const char *face, int weight, int ppem)
+{
+    int want = weight >= 550 ? 700 : 400;
+    for (int i = g_nadded - 1; i >= 0; i--) {
+        const added_font *a = &g_added[i];
+        if (!face || !a->family[0] || strcasecmp(a->family, face))
+            continue;
+        if ((a->weight >= 550 ? 700 : 400) != want)
+            continue;
+        for (int k = 0; k < a->nppems; k++)
+            if (a->ppems[k] == ppem)
+                return a;
+    }
+    return NULL;
+}
+
+/* A strike of an added font, kept per font and size. */
+static const ween_strike *added_strike(const added_font *a, int ppem)
+{
+    enum { KEPT = 32 };
+    static struct {
+        const added_font *font;
+        int ppem;
+        ween_strike f;
+    } kept[KEPT];
+    static int count;
+    for (int i = 0; i < count; i++)
+        if (kept[i].font == a && kept[i].ppem == ppem)
+            return &kept[i].f;
+    if (count == KEPT || !ween_strike_init(&kept[count].f, a->ttf, a->len, ppem))
+        return NULL;
+    kept[count].font = a;
+    kept[count].ppem = ppem;
+    return &kept[count++].f;
+}
+
 const ween_strike *ween_gui_font(void)
 {
     static ween_strike f;
     static int ready = 0;
-    if (!ready)
-        ready = ween_strike_init(&f, ween_tahoma_ttf, ween_tahoma_ttf_len,
-                                 gui_ppem());
+    static int generation = -1;
+    if (generation != g_generation) {
+        const added_font *a = added_for("Tahoma", 400, gui_ppem());
+        const ween_strike *s = a ? added_strike(a, gui_ppem()) : NULL;
+        generation = g_generation;
+        if (s) {
+            f = *s;
+            ready = 1;
+        } else {
+            ready = ween_strike_init(&f, ween_tahoma_ttf, ween_tahoma_ttf_len,
+                                     gui_ppem());
+        }
+    }
     return ready ? &f : NULL;
 }
 
@@ -116,6 +286,13 @@ const ween_strike *ween_font_create(const char *face, int height, int weight)
 
     if (ppem <= 0)
         ppem = ween_ncm(11);
+    {
+        /* A face the program added wins, at its own weight: no overstrike. */
+        const added_font *a = added_for(face, weight, ppem);
+        const ween_strike *s = a ? added_strike(a, ppem) : NULL;
+        if (s)
+            return s;
+    }
     if (dialog) {
         /* The face has no bold cut here, so a bold one is made the way GDI
          * makes one out of a face that has none: the glyphs are struck twice,
@@ -206,6 +383,12 @@ const ween_strike *ween_font_by_face(const char *face)
 {
     if (!face || !*face)
         return ween_gui_font();
+    {
+        const added_font *a = added_for(face, 400, gui_ppem());
+        const ween_strike *s = a ? added_strike(a, gui_ppem()) : NULL;
+        if (s)
+            return s;
+    }
     if (!strcmp(face, "MS Shell Dlg") || !strcmp(face, "MS Sans Serif"))
         return ween_dialog_font();
     /* "MS Shell Dlg 2" is the other stand-in, and resolves to the shell's own
@@ -253,8 +436,17 @@ const ween_strike *ween_gui_font_bold(void)
 {
     static ween_strike f;
     static int ready = 0;
-    if (!ready) {
+    static int generation = -1;
+    if (generation != g_generation) {
         int ppem = gui_ppem();
+        const added_font *a = added_for("Tahoma", 700, ppem);
+        const ween_strike *s = a ? added_strike(a, ppem) : NULL;
+        generation = g_generation;
+        if (s) {
+            f = *s;
+            ready = 1;
+            return &f;
+        }
         ready = ween_strike_init(&f, ween_tahomabd_ttf, ween_tahomabd_ttf_len,
                                  ppem);
         /* Wine's tahomabd strikes at 13/15/16px have regular-weight stems (a

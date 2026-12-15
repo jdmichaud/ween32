@@ -36,7 +36,7 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/monkey_test \
         tests/richedit_test tests/richdrag_test tests/caption_test \
         tests/damage_test tests/capture_test tests/peek_test tests/main_test \
-        tests/resdata_test
+        tests/resdata_test tests/addfont_test
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -159,6 +159,9 @@ tests/draw_test: tests/draw_test.c libween32.a
 
 tests/font_test: tests/font_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/font_test.c libween32.a $(LIBS)
+
+tests/addfont_test: tests/addfont_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/addfont_test.c libween32.a $(LIBS)
 
 tests/damage_test: tests/damage_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/damage_test.c libween32.a $(LIBS)
