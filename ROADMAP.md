@@ -252,7 +252,9 @@ locale, taking win32's flags or a picture (`yyyy-MM-dd`, `h:mm tt`);
 `MultiByteToWideChar`/`WideCharToMultiByte` for CP_UTF8 and CP_ACP, the
 latter being Latin-1 here, surrogate pairs included. And the entry point: a
 win32 program has `WinMain` rather than `main`, and the library supplies the
-`main` that calls it — weakly, so a program with one of its own keeps it.
+`main` that calls it — weakly, so a program with one of its own keeps it,
+and refers to `WinMain` weakly too, so that such a program links without one
+in whatever order the linker reads the archive.
 
 **An icon out of a resource script** — `LoadIconA` walks the `RT_GROUP_ICON`
 directory, picks the row nearest the size a caption wears and with the most
