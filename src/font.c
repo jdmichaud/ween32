@@ -104,6 +104,29 @@ int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int p
         f->nhmtx = hh ? rd16(ttf, hh + 34) : 0;
         f->upem = hd ? rd16(ttf, hd + 18) : 0;
     }
+    /* A font that lists device widths for this size (hdmx) is measured with
+     * them, as GDI does: the outline cannot give every size its widths when
+     * the sizes were hinted apart (Tahoma's 'm' is 8 px at 11 ppem but 11 at
+     * 13, which no one hmtx advance rounds to). */
+    f->hdmx = 0;
+    f->nhdmx = 0;
+    {
+        size_t hx = find_table(ttf, "hdmx");
+        if (hx && hx + 8 <= len) {
+            int records = (int16_t)rd16(ttf, hx + 2);
+            uint32_t size = rd32(ttf, hx + 4);
+            for (int r = 0; r < records && size > 2; r++) {
+                size_t rec = hx + 8 + (size_t)r * size;
+                if (rec + size > len)
+                    break;
+                if (ttf[rec] == f->ppem) {
+                    f->hdmx = rec + 2;
+                    f->nhdmx = (int)size - 2;
+                    break;
+                }
+            }
+        }
+    }
 
     /* The cell height (GDI's tmAscent/tmDescent) comes from the scaled hhea
      * metrics, not the strike (whose descender some fonts leave at 0). */
@@ -217,6 +240,11 @@ int ween_strike_char_extent(const ween_strike *f, unsigned char c)
     uint32_t units;
     if (f->bitmap_only || !f->hmtx || !f->upem || !f->nhmtx)
         return ween_strike_char_advance(f, c);
+    if (f->hdmx) {
+        uint16_t g = glyph_index(f, c);
+        if (g < f->nhdmx)
+            return f->ttf[f->hdmx + g];
+    }
     units = ween_strike_char_units(f, c);
     return (int)((units * (uint32_t)f->ppem + f->upem - 1) / f->upem);
 }

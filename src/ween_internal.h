@@ -192,6 +192,10 @@ typedef struct {
     size_t hmtx;
     int nhmtx;
     int upem;
+    /* The device widths of this ppem (hdmx), when the font has them: one
+     * byte per glyph, what GDI measures with instead of the outline. */
+    size_t hdmx;
+    int nhdmx;
 } ween_strike;
 
 int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int ppem);
