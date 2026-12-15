@@ -154,6 +154,10 @@ pub const ResourceOptions = struct {
     /// Directories its #includes are looked for in -- the one it sits in,
     /// usually, since a resource script includes the program's resource.h.
     include_dirs: []const std.Build.LazyPath = &.{},
+    /// The files the script includes or names (headers, cursors, icons).
+    /// Away from Windows nothing else tells the build that the resources
+    /// are out of date when one of them changes: list them all.
+    inputs: []const std.Build.LazyPath = &.{},
 };
 
 /// Give a program its resources: its menus, its accelerators, its dialogs and
@@ -187,6 +191,7 @@ pub fn addResources(b: *std.Build, ween32: *std.Build.Dependency,
     // on it.
     rc.addArg("--");
     rc.addFileArg(opts.file);
+    for (opts.inputs) |input| rc.addFileInput(input);
 
     const blob = b.createModule(.{
         .root_source_file = ween32.path("zig/resource_blob.zig"),
