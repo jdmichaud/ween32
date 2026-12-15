@@ -639,6 +639,8 @@ int main(void)
         CHECK(!IsWindow(top), "and a destroyed top-level");
     }
 
+    CHECK(MessageBeep(MB_ICONHAND), "MessageBeep succeeds");
+
     if (g_failures) {
         printf("%d failure(s)\n", g_failures);
         return 1;

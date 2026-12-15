@@ -596,6 +596,7 @@ pub extern fn LoadStringW(inst: HINSTANCE, id: UINT, buf: [*]u16, max: c_int) ca
 /// A modeless dialog of the program's resources: the window.
 pub extern fn CreateDialogParamA(inst: HINSTANCE, name: LPCSTR, owner: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) ?HWND;
 pub extern fn MessageBoxA(owner: ?HWND, text: LPCSTR, caption: LPCSTR, kind: UINT) callconv(.c) c_int;
+pub extern fn MessageBeep(kind: UINT) callconv(.c) BOOL;
 
 pub extern fn GetMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT) callconv(.c) BOOL;
 pub extern fn PeekMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT, remove: UINT) callconv(.c) BOOL;

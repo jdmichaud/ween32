@@ -850,6 +850,12 @@ static INT_PTR CALLBACK msgbox_proc(HWND box, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+BOOL MessageBeep(UINT type)
+{
+    (void)type;
+    return TRUE;
+}
+
 int MessageBoxA(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
 {
     const ween_strike *f = ween_gui_font();

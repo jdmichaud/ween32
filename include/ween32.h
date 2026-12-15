@@ -3468,6 +3468,8 @@ LRESULT DefDlgProcA(HWND dlg, UINT msg, WPARAM wp, LPARAM lp);
 #define IDYES 6
 #define IDNO 7
 int MessageBoxA(HWND owner, LPCSTR text, LPCSTR caption, UINT type);
+/* ween32 plays no sound: MessageBeep does nothing and succeeds. */
+BOOL MessageBeep(UINT type);
 
 BOOL EndDialog(HWND dlg, INT_PTR result);
 /* Modal: does not return until EndDialog is called, and the owner cannot be
