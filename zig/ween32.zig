@@ -891,6 +891,11 @@ pub const DC_HASDEFID = 0x534B;
 pub const WM_KEYDOWN = 0x0100;
 pub const WM_KEYUP = 0x0101;
 pub const WM_CHAR = 0x0102;
+/// Keys pressed with Alt, on Windows; ween32 sends WM_KEYDOWN with bit 29
+/// of the lParam set instead.
+pub const WM_SYSKEYDOWN = 0x0104;
+pub const WM_SYSKEYUP = 0x0105;
+pub const WM_SYSCHAR = 0x0106;
 pub const WM_COMMAND = 0x0111;
 pub const WM_TIMER = 0x0113;
 pub const WM_SYSCOMMAND = 0x0112;
@@ -928,6 +933,10 @@ pub const UISF_ACTIVE = 0x4;
 pub const TME_LEAVE = 0x00000002;
 pub const TME_CANCEL = 0x80000000;
 pub const WM_SETCURSOR = 0x0020;
+/// Sent on Windows when a press reaches an inactive window; ween32 reads
+/// WS_EX_NOACTIVATE instead and does not send it.
+pub const WM_MOUSEACTIVATE = 0x0021;
+pub const MA_NOACTIVATE = 3;
 pub const WHEEL_DELTA = 120;
 pub const WS_OVERLAPPED = 0x00000000;
 pub const WS_POPUP = 0x80000000;
