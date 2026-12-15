@@ -70,6 +70,10 @@ void ween_surface_focus_rect(ween_surface *s, int x, int y, int w, int h,
 /* Where a DC may draw, in surface coordinates: its window, narrowed by
  * whatever IntersectClipRect has been given. */
 void ween_dc_clip_box(HDC dc, RECT *out);
+/* Narrow the surface clip to the DC's drawing area while something is drawn
+ * at coordinates that may lie outside it, and put the clip back. */
+void ween_dc_clip_push(HDC dc, RECT *saved);
+void ween_dc_clip_pop(HDC dc, const RECT *saved);
 
 /* A picture the file dialog draws, cut out of a capture of the machine's own
  * dialog by tools/refcapture/shellart.py. Opaque, background and all: the

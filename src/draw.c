@@ -89,6 +89,16 @@ static void clip_pop(HDC dc, const RECT *saved)
                       saved->bottom - saved->top);
 }
 
+void ween_dc_clip_push(HDC dc, RECT *saved)
+{
+    clip_push(dc, saved);
+}
+
+void ween_dc_clip_pop(HDC dc, const RECT *saved)
+{
+    clip_pop(dc, saved);
+}
+
 /* ---- raster operations --------------------------------------------------- */
 
 /* The binary ones, as SetROP2 selects them: pen against destination. */

@@ -465,11 +465,23 @@ BOOL GetViewportOrgEx(HDC dc, POINT *pt)
 BOOL DrawEdge(HDC dc, LPRECT rect, UINT edge, UINT flags)
 {
     int x, y, w, h;
-    RECT inner;
-    if (!dc || !rect || !dc_rect(dc, rect, &x, &y, &w, &h))
+    RECT inner, saved;
+    if (!dc || !rect)
         return FALSE;
-    if (!ween_classic_edge(dc->s, x, y, w, h, edge, flags, &inner) &&
-        !(flags & BF_ADJUST))
+    /* At the rectangle asked for, cut by the clip, as Windows draws it --
+     * not at the rectangle shrunk to fit. A button whose edge starts a row
+     * above the window shows its inner white line on the first row; shrunk,
+     * it showed its outer one there and the rest a row too low. */
+    x = dc->org_x + dc->vp_x + rect->left;
+    y = dc->org_y + dc->vp_y + rect->top;
+    w = rect->right - rect->left;
+    h = rect->bottom - rect->top;
+    if (w <= 0 || h <= 0)
+        return FALSE;
+    ween_dc_clip_push(dc, &saved);
+    int drawn = ween_classic_edge(dc->s, x, y, w, h, edge, flags, &inner);
+    ween_dc_clip_pop(dc, &saved);
+    if (!drawn && !(flags & BF_ADJUST))
         return FALSE;
     if (flags & BF_ADJUST) {
         /* hand back the interior, in the caller's coordinates */
