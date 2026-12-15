@@ -115,6 +115,12 @@ int main(void)
         }
         CHECK(first == oy + 17 && last - (first - 1) + 1 == 111,
               "a list box's thumb is its page over its items");
+        SendMessageA(tall, LB_SETCURSEL, 23, 0);
+        CHECK(SendMessageA(tall, LB_GETTOPINDEX, 0, 0) == 9,
+              "selecting the last row scrolls it to the bottom of the box");
+        SendMessageA(tall, LB_SETCURSEL, 2, 0);
+        CHECK(SendMessageA(tall, LB_GETTOPINDEX, 0, 0) == 2,
+              "and selecting one above the view scrolls it to the top");
         DestroyWindow(tall);
     }
 

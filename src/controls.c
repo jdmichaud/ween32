@@ -2479,9 +2479,23 @@ static LRESULT listbox_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case LB_ADDSTRING:
         return items_add(wnd, (const char *)lp);
     case LB_SETCURSEL:
+        /* **The row selected is brought into view**, as win32 does: a
+         * program that selects the last row of a long list (Office's
+         * Customize, after New...) shows it at the bottom. */
         it = items_of(wnd);
-        if (it)
+        if (it) {
+            RECT cr;
+            int ih = item_height(wnd), visible;
+            GetClientRect(wnd, &cr);
+            visible = cr.bottom / (ih ? ih : 1);
             it->cursel = (int)wp;
+            if (it->cursel >= 0 && it->cursel < it->count) {
+                if (it->cursel < it->top)
+                    it->top = it->cursel;
+                else if (visible > 0 && it->cursel >= it->top + visible)
+                    it->top = it->cursel - visible + 1;
+            }
+        }
         InvalidateRect(wnd, NULL, FALSE);
         return (LRESULT)wp;
     case LB_GETCURSEL:
