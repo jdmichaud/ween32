@@ -491,6 +491,69 @@ static void test_clip_rect(void)
     DeleteObject(bmp);
 }
 
+/* Text with lfEscapement 2700 reads downwards from the reference point, its
+ * cell to the left of x; 900 reads upwards, its cell to the right; 1800 is
+ * upside down. Each is the level text turned about the point, pixel for
+ * pixel. */
+static void test_turned_text(void)
+{
+    enum { W = 64, H = 64, X = 32, Y = 32 };
+    static int level[H][W];
+    HDC dc = scratch(W, H, NULL);
+    LOGFONTA lf = { 0 };
+    lf.lfHeight = -11;
+    strcpy(lf.lfFaceName, "Tahoma");
+    HFONT flat = CreateFontIndirectA(&lf);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    SelectObject(dc, flat);
+    fill_white(dc, W, H);
+    TextOutA(dc, X, Y, "Fl", 2);
+    int ink = 0;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            level[y][x] = GetPixel(dc, x, y) == RGB(0, 0, 0);
+            ink += level[y][x];
+        }
+    CHECK(ink > 0, "level text draws");
+    static const int angles[] = { 2700, 900, 1800 };
+    static const char *names[] = {
+        "escapement 2700 turns the text a quarter clockwise about its point",
+        "escapement 900 turns it a quarter the other way",
+        "escapement 1800 turns it upside down",
+    };
+    for (int a = 0; a < 3; a++) {
+        lf.lfEscapement = angles[a];
+        HFONT turned = CreateFontIndirectA(&lf);
+        SelectObject(dc, turned);
+        fill_white(dc, W, H);
+        TextOutA(dc, X, Y, "Fl", 2);
+        int same = 1;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int u = x - X, v = y - Y, lx, ly;
+                if (angles[a] == 2700) {
+                    lx = X + v;
+                    ly = Y - u - 1;
+                } else if (angles[a] == 900) {
+                    lx = X - v - 1;
+                    ly = Y + u;
+                } else {
+                    lx = X - u - 1;
+                    ly = Y - v - 1;
+                }
+                int want = lx >= 0 && ly >= 0 && lx < W && ly < H && level[ly][lx];
+                if (want != (GetPixel(dc, x, y) == RGB(0, 0, 0)))
+                    same = 0;
+            }
+        CHECK(same, names[a]);
+        SelectObject(dc, flat);
+        DeleteObject(turned);
+    }
+    DeleteObject(flat);
+    DeleteDC(dc);
+}
+
 int main(void)
 {
     setenv("WEEN32_HEADLESS", "1", 1);
@@ -507,6 +570,7 @@ int main(void)
     test_clip_rect();
     test_pattern_brush();
     test_ctlcolor_scrollbar();
+    test_turned_text();
     printf(g_failures ? "%d failure(s)\n" : "draw_test: all passed\n",
            g_failures);
     return g_failures ? 1 : 0;

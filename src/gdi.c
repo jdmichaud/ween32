@@ -171,7 +171,6 @@ HFONT CreateFontA(int height, int width, int escapement, int orientation,
                   DWORD quality, DWORD pitch_and_family, LPCSTR face_name)
 {
     (void)width;
-    (void)escapement;
     (void)orientation;
     (void)strike_out;
     (void)charset;
@@ -189,6 +188,7 @@ HFONT CreateFontA(int height, int width, int escapement, int orientation,
     f->font = ween_font_create(face_name, height, weight);
     f->font_italic = italic != 0;
     f->font_underline = underline != 0;
+    f->font_escapement = ((escapement % 3600) + 3600) % 3600;
     f->font_weight = weight ? weight : FW_NORMAL;
     return f;
 }
@@ -710,6 +710,46 @@ static int wide_len(const WCHAR *s)
     return n;
 }
 
+/* Text whose baseline is turned by a quarter or a half: drawn level on a
+ * scratch surface, then each inked pixel is put down turned about the
+ * reference point, as GDI turns the cell. At 2700 (a quarter clockwise) the
+ * text reads downwards and its cell lies left of x; at 900 it reads upwards
+ * and its cell lies right of x. */
+static BOOL text_out_turned(HDC dc, const ween_strike *f, int x, int y,
+                            LPCWSTR text, int len, int angle)
+{
+    const ween_color none = 0x01000000; /* not a colour: no ink */
+    int w = ween_strike_text_width_w(f, text, len);
+    int h = f->cell_h ? f->cell_h : f->ascent - f->descent;
+    ween_surface s = { 0 };
+    if (w <= 0 || h <= 0)
+        return TRUE;
+    /* An italic slant reaches past the advance of the last letter. */
+    w += h;
+    if (!ween_surface_init(&s, w, h + 2))
+        return FALSE;
+    ween_surface_clear(&s, none);
+    ween_strike_draw_styled_w(f, &s, 0, 0, text, len,
+                              cr_to_px(dc->text_color),
+                              dc->font_obj->font_italic,
+                              dc->font_obj->font_underline);
+    int ox = dc->org_x + dc->vp_x + x, oy = dc->org_y + dc->vp_y + y;
+    for (int v = 0; v < s.h; v++)
+        for (int u = 0; u < s.w; u++) {
+            ween_color c = s.px[v * s.w + u];
+            if (c == none)
+                continue;
+            if (angle == 2700)
+                ween_surface_pixel(dc->s, ox - v - 1, oy + u, c);
+            else if (angle == 900)
+                ween_surface_pixel(dc->s, ox + v, oy - u - 1, c);
+            else
+                ween_surface_pixel(dc->s, ox - u - 1, oy - v - 1, c);
+        }
+    ween_surface_free(&s);
+    return TRUE;
+}
+
 BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len)
 {
     const ween_strike *f = dc_font(dc);
@@ -717,6 +757,11 @@ BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len)
         return FALSE;
     if (len < 0)
         len = wide_len(text);
+    if (dc->font_obj && (dc->font_obj->font_escapement == 900 ||
+                         dc->font_obj->font_escapement == 1800 ||
+                         dc->font_obj->font_escapement == 2700))
+        return text_out_turned(dc, f, x, y, text, len,
+                               dc->font_obj->font_escapement);
     ween_strike_draw_styled_w(f, dc->s, dc->org_x + dc->vp_x + x,
                               dc->org_y + dc->vp_y + y, text, len,
                               cr_to_px(dc->text_color),

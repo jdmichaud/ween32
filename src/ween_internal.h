@@ -271,6 +271,10 @@ typedef struct ween_gdiobj {
     /* The two a strike cannot carry: a slant and a rule under the line,
      * both of which GDI puts on at drawing time rather than in the glyphs. */
     int font_italic, font_underline;
+    /* The angle of the baseline, in tenths of a degree counter-clockwise,
+     * from 0 to 3599. Text is drawn turned by a quarter or a half (900,
+     * 1800, 2700); other angles are drawn level. */
+    int font_escapement;
     int font_weight; /* what was asked for, which GetTextMetrics reports back */
     ween_surface bitmap;      /* WEEN_OBJ_BITMAP/ICON: the pixels */
     unsigned char *mask;      /* WEEN_OBJ_ICON: 1 where a pixel is drawn */
