@@ -28,6 +28,8 @@ enum { ID_OK = 100, ID_SAVE, ID_DEAD, ID_CHECK, ID_R1, ID_R2, ID_R3 };
 static HWND g_ok, g_save, g_dead, g_check, g_r1, g_r2, g_r3;
 static int g_save_clicked;
 static int g_accel_cmd, g_accel_from;
+/* The lock toggles as each key-down that reached the host saw them. */
+static int g_locks_seen[8], g_locks_count;
 
 static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -68,6 +70,12 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             g_accel_from = HIWORD(wp);
         }
         return 0;
+    case WM_KEYDOWN:
+        if (g_locks_count < 8)
+            g_locks_seen[g_locks_count++] =
+                (GetKeyState(VK_CAPITAL) & 1) | (GetKeyState(VK_NUMLOCK) & 1) << 1 |
+                (GetKeyState(VK_SCROLL) & 1) << 2;
+        return DefWindowProcA(hwnd, msg, wp, lp);
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -177,6 +185,42 @@ int main(void)
             DispatchMessageA(&msg);
         }
         CHECK(g_save_clicked == 1, "and the same key arriving as an event");
+    }
+
+    /* The lock keys: each key-down flips its toggle, the low bit of
+     * GetKeyState, and every message reads the toggles as of its own key,
+     * though all four were taken in before the first was handled. */
+    {
+        SetFocus(NULL);
+        g_locks_count = 0;
+        unsigned keys[] = { VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_CAPITAL, 'Q' };
+        for (int i = 0; i < 5; i++) {
+            ween_event ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.kind = WEEN_EV_KEY;
+            ev.vk = keys[i];
+            ween_headless_inject(ev);
+        }
+        MSG msg;
+        while (GetMessageA(&msg, NULL, 0, 0)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+        CHECK(g_locks_count == 5, "five key-downs reached the window");
+        CHECK(g_locks_seen[0] == 1, "Caps Lock: its own key-down sees it on");
+        CHECK(g_locks_seen[1] == 3, "Num Lock on too");
+        CHECK(g_locks_seen[2] == 7, "Scroll Lock on too");
+        CHECK(g_locks_seen[3] == 6, "a second Caps Lock turns it off");
+        CHECK(g_locks_seen[4] == 6, "another key leaves them");
+        BYTE state[256];
+        GetKeyboardState(state);
+        CHECK(state[VK_CAPITAL] == 0 && state[VK_NUMLOCK] == 1 && state[VK_SCROLL] == 1,
+              "GetKeyboardState gives the same toggles");
+        state[VK_NUMLOCK] = 0;
+        state[VK_SCROLL] = 0;
+        SetKeyboardState(state);
+        CHECK(GetKeyState(VK_NUMLOCK) == 0 && GetKeyState(VK_SCROLL) == 0,
+              "SetKeyboardState turns them off");
     }
 
     /* An accelerator table: a key combination that sends a command straight

@@ -1607,6 +1607,10 @@ HINSTANCE GetModuleHandleA(LPCSTR name);
 #define VK_SHIFT 0x10
 #define VK_CONTROL 0x11
 #define VK_MENU 0x12 /* Alt */
+/* The lock keys: GetKeyState gives their toggle in its low bit. */
+#define VK_CAPITAL 0x14
+#define VK_NUMLOCK 0x90
+#define VK_SCROLL 0x91
 #define VK_PRIOR 0x21 /* Page Up */
 #define VK_NEXT 0x22  /* Page Down */
 #define VK_F1 0x70

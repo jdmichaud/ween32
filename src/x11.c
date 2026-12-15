@@ -52,6 +52,12 @@ unsigned ween_x11_keysym_to_vk(unsigned long ks)
     case 0xffe9: /* Alt_L */
     case 0xffea: /* Alt_R */
         return 0x12; /* VK_MENU */
+    case 0xffe5:
+        return VK_CAPITAL;
+    case 0xff7f:
+        return VK_NUMLOCK;
+    case 0xff14:
+        return VK_SCROLL;
     case 0xff55:
         return VK_PRIOR;
     case 0xff56:

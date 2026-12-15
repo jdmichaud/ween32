@@ -183,6 +183,15 @@ static unsigned char *g_qmods;
 /* What was held when the message now being handled was queued. GetKeyState
  * answers from it. */
 static int g_shift_down, g_ctrl_down, g_alt_down;
+/* **The lock keys' toggles**, the low bit win32's `GetKeyState` gives for
+ * VK_CAPITAL, VK_NUMLOCK and VK_SCROLL: flipped at each key-down of the key.
+ * They travel with the messages as the modifiers do, in bits 3 to 5 of
+ * `g_qmods`; `g_locks_in` is the state as of the last event taken in, which
+ * is what a message posted now carries, and `g_locks` the state as of the
+ * message retrieved, which is what `GetKeyState` answers. Both start off,
+ * whatever the lights of the machine say. */
+enum { LOCK_CAPS = 8, LOCK_NUM = 16, LOCK_SCROLL = 32 };
+static int g_locks_in, g_locks;
 static int g_qcap = 0, g_qhead = 0, g_qtail = 0;
 static int g_quit = 0, g_quit_code = 0;
 /* Whether the quit came from a drained event queue rather than from the
@@ -2511,7 +2520,7 @@ static void post_msg(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     g_queue[g_qtail].lParam = lp;
     g_qmods[g_qtail] = (unsigned char)((g_shift_down ? 1 : 0) |
                                        (g_ctrl_down ? 2 : 0) |
-                                       (g_alt_down ? 4 : 0));
+                                       (g_alt_down ? 4 : 0) | g_locks_in);
     g_qtail = next;
 }
 
@@ -2928,10 +2937,11 @@ void ween_set_modifiers(int shift, int ctrl, int alt)
  * without a shared way to hold Ctrl the language could not say "Ctrl+Right" at
  * all -- which is why the reported word-movement bug was invisible to it.
  *
- * Only the three modifiers are kept (see g_shift_down), so the array is
- * written and read at those indices and zero elsewhere rather than stored
- * whole: reporting keys we do not track as up is honest, and pretending to
- * remember 256 of them would not be. */
+ * Only the three modifiers and the toggles of the three lock keys are kept
+ * (see g_shift_down and g_locks), so the array is written and read at those
+ * indices and zero elsewhere rather than stored whole: reporting keys we do
+ * not track as up is honest, and pretending to remember 256 of them would
+ * not be. */
 BOOL GetKeyboardState(PBYTE state)
 {
     if (!state)
@@ -2940,6 +2950,9 @@ BOOL GetKeyboardState(PBYTE state)
     state[VK_SHIFT] = (BYTE)(g_shift_down ? 0x80 : 0);
     state[VK_CONTROL] = (BYTE)(g_ctrl_down ? 0x80 : 0);
     state[VK_MENU] = (BYTE)(g_alt_down ? 0x80 : 0);
+    state[VK_CAPITAL] = (BYTE)((g_locks & LOCK_CAPS) ? 1 : 0);
+    state[VK_NUMLOCK] = (BYTE)((g_locks & LOCK_NUM) ? 1 : 0);
+    state[VK_SCROLL] = (BYTE)((g_locks & LOCK_SCROLL) ? 1 : 0);
     return TRUE;
 }
 
@@ -2950,6 +2963,10 @@ BOOL SetKeyboardState(LPBYTE state)
     g_shift_down = (state[VK_SHIFT] & 0x80) != 0;
     g_ctrl_down = (state[VK_CONTROL] & 0x80) != 0;
     g_alt_down = (state[VK_MENU] & 0x80) != 0;
+    g_locks = ((state[VK_CAPITAL] & 1) ? LOCK_CAPS : 0) |
+              ((state[VK_NUMLOCK] & 1) ? LOCK_NUM : 0) |
+              ((state[VK_SCROLL] & 1) ? LOCK_SCROLL : 0);
+    g_locks_in = g_locks;
     return TRUE;
 }
 
@@ -2966,6 +2983,13 @@ SHORT GetKeyState(int vk)
     case VK_MENU:
         down = g_alt_down;
         break;
+    /* The lock keys: whether they are held is not kept, their toggle is. */
+    case VK_CAPITAL:
+        return (SHORT)((g_locks & LOCK_CAPS) ? 1 : 0);
+    case VK_NUMLOCK:
+        return (SHORT)((g_locks & LOCK_NUM) ? 1 : 0);
+    case VK_SCROLL:
+        return (SHORT)((g_locks & LOCK_SCROLL) ? 1 : 0);
     default:
         return 0;
     }
@@ -3543,6 +3567,14 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
                  MAKELPARAM((WORD)ev->x, (WORD)ev->y));
         break;
     case WEEN_EV_KEY:
+        /* A lock key toggles its state, which the key-down itself already
+         * carries: its handler reads the light as it now is. */
+        if (ev->vk == VK_CAPITAL)
+            g_locks_in ^= LOCK_CAPS;
+        else if (ev->vk == VK_NUMLOCK)
+            g_locks_in ^= LOCK_NUM;
+        else if (ev->vk == VK_SCROLL)
+            g_locks_in ^= LOCK_SCROLL;
         /* Alt with anything brings the underlines out, whether or not a menu
          * wants the key: they are what the window has been told about how it
          * is being driven, and Alt and Enter — which opens a Properties sheet
@@ -3680,6 +3712,7 @@ BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
             g_shift_down = (g_qmods[at] & 1) != 0;
             g_ctrl_down = (g_qmods[at] & 2) != 0;
             g_alt_down = (g_qmods[at] & 4) != 0;
+            g_locks = g_qmods[at] & (LOCK_CAPS | LOCK_NUM | LOCK_SCROLL);
             return TRUE;
         }
         if (g_quit) {
@@ -3750,6 +3783,7 @@ static int queue_take(MSG *msg, HWND wnd, UINT min, UINT max, int remove)
             g_shift_down = (g_qmods[i] & 1) != 0;
             g_ctrl_down = (g_qmods[i] & 2) != 0;
             g_alt_down = (g_qmods[i] & 4) != 0;
+            g_locks = g_qmods[i] & (LOCK_CAPS | LOCK_NUM | LOCK_SCROLL);
         }
         for (int j = i, k = (i + 1) % g_qcap; k != g_qtail;
              j = k, k = (k + 1) % g_qcap) {
