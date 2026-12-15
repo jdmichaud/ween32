@@ -537,6 +537,7 @@ pub extern fn WriteFile(file: HANDLE, buf: [*]const u8, to_write: u32, written: 
 pub extern fn SetFilePointer(file: HANDLE, distance: i32, high: ?*i32, method: u32) callconv(.c) u32;
 pub extern fn GetFileSize(file: HANDLE, high: ?*u32) callconv(.c) u32;
 pub extern fn CloseHandle(h: HANDLE) callconv(.c) BOOL;
+pub extern fn IsWindow(wnd: ?HWND) callconv(.c) BOOL;
 pub extern fn IsWindowVisible(wnd: HWND) callconv(.c) BOOL;
 pub extern fn GetWindowLongA(wnd: HWND, index: c_int) callconv(.c) LONG;
 pub extern fn SetWindowLongA(wnd: HWND, index: c_int, value: LONG) callconv(.c) LONG;

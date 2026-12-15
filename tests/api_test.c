@@ -618,6 +618,27 @@ int main(void)
         DestroyWindow(b);
     }
 
+    {
+        /* IsWindow knows a window, and a child inside it, until each is
+         * destroyed; a handle that never was a window is not read. */
+        static char not_a_window[64];
+        HWND top = CreateWindowExA(0, "STATIC", "t", WS_OVERLAPPED, 0, 0, 50, 50,
+                                   NULL, NULL, NULL, NULL);
+        HWND child = CreateWindowExA(0, "STATIC", "c", WS_CHILD, 0, 0, 5, 5,
+                                     top, NULL, NULL, NULL);
+        HWND inner = CreateWindowExA(0, "STATIC", "i", WS_CHILD, 0, 0, 2, 2,
+                                     child, NULL, NULL, NULL);
+        CHECK(IsWindow(top) && IsWindow(child) && IsWindow(inner),
+              "IsWindow knows a top-level and the windows inside it");
+        CHECK(!IsWindow(NULL), "but not NULL");
+        CHECK(!IsWindow((HWND)not_a_window), "nor an address that is no window");
+        DestroyWindow(child);
+        CHECK(IsWindow(top) && !IsWindow(child) && !IsWindow(inner),
+              "and forgets a destroyed window and what was inside it");
+        DestroyWindow(top);
+        CHECK(!IsWindow(top), "and a destroyed top-level");
+    }
+
     if (g_failures) {
         printf("%d failure(s)\n", g_failures);
         return 1;

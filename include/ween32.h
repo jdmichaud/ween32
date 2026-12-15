@@ -2891,6 +2891,7 @@ int lstrlenA(LPCSTR s);
 BOOL EnableWindow(HWND wnd, BOOL enable);
 BOOL IsWindowEnabled(HWND wnd);
 /* Whether a window is shown, which a program asks about one it put up. */
+BOOL IsWindow(HWND wnd);
 BOOL IsWindowVisible(HWND wnd);
 /* Whether it is an icon or filling the screen. A program asks before saving
  * its window position, since the position of a minimised window is not the

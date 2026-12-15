@@ -1607,6 +1607,27 @@ BOOL IsWindowEnabled(HWND wnd)
     return wnd && !(wnd->style & WS_DISABLED);
 }
 
+/* Whether `in` or a window inside it is `wnd`, comparing addresses only. */
+static BOOL holds(const struct ween_wnd *in, HWND wnd)
+{
+    for (const struct ween_wnd *c = in; c; c = c->next_sibling)
+        if (c == wnd || holds(c->first_child, wnd))
+            return TRUE;
+    return FALSE;
+}
+
+BOOL IsWindow(HWND wnd)
+{
+    /* A handle is the window's address, so a stale or made-up one cannot be
+     * read: it is looked for among the windows that exist. */
+    if (!wnd)
+        return FALSE;
+    for (const struct ween_wnd *t = g_tops; t; t = t->next_top)
+        if (t == wnd || holds(t->first_child, wnd))
+            return TRUE;
+    return FALSE;
+}
+
 BOOL IsWindowVisible(HWND wnd)
 {
     /* and every window above it, since one inside a hidden window is not
