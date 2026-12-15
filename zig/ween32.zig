@@ -575,6 +575,8 @@ pub extern fn LoadAcceleratorsA(instance: HINSTANCE, name: LPCSTR) callconv(.c) 
 /// The string `id` of the program's STRINGTABLE, cut to `max` - 1 bytes and
 /// ended by a zero; its length, 0 when there is none.
 pub extern fn LoadStringA(inst: HINSTANCE, id: UINT, buf: LPSTR, max: c_int) callconv(.c) c_int;
+/// The string as stored, in UTF-16, ended by a zero; its length.
+pub extern fn LoadStringW(inst: HINSTANCE, id: UINT, buf: [*]u16, max: c_int) callconv(.c) c_int;
 /// A modeless dialog of the program's resources: the window.
 pub extern fn CreateDialogParamA(inst: HINSTANCE, name: LPCSTR, owner: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) ?HWND;
 pub extern fn MessageBoxA(owner: ?HWND, text: LPCSTR, caption: LPCSTR, kind: UINT) callconv(.c) c_int;
@@ -778,6 +780,18 @@ pub extern fn DrawFrameControl(dc: HDC, rect: *RECT, kind: UINT, state: UINT) ca
 pub extern fn TextOutA(dc: HDC, x: c_int, y: c_int, text: [*]const u8, len: c_int) callconv(.c) BOOL;
 pub extern fn DrawTextA(dc: HDC, text: [*]const u8, len: c_int, rect: *RECT, format: UINT) callconv(.c) c_int;
 pub extern fn GetTextExtentPoint32A(dc: HDC, text: [*]const u8, len: c_int, size: *SIZE) callconv(.c) BOOL;
+/// The same in UTF-16, which is what they do; the A forms read their bytes in
+/// code page 1252.
+pub extern fn TextOutW(dc: HDC, x: c_int, y: c_int, text: [*]const u16, len: c_int) callconv(.c) BOOL;
+pub extern fn DrawTextW(dc: HDC, text: [*]const u16, len: c_int, rect: *RECT, format: UINT) callconv(.c) c_int;
+pub extern fn GetTextExtentPoint32W(dc: HDC, text: [*]const u16, len: c_int, size: *SIZE) callconv(.c) BOOL;
+pub const ETO_OPAQUE: UINT = 0x0002;
+pub const ETO_CLIPPED: UINT = 0x0004;
+/// Text with a rectangle: filled with the background colour first
+/// (ETO_OPAQUE), the text cut to it (ETO_CLIPPED); `dx`, when given, the
+/// distance from each character to the next.
+pub extern fn ExtTextOutA(dc: HDC, x: c_int, y: c_int, options: UINT, rect: ?*const RECT, text: ?[*]const u8, len: UINT, dx: ?[*]const c_int) callconv(.c) BOOL;
+pub extern fn ExtTextOutW(dc: HDC, x: c_int, y: c_int, options: UINT, rect: ?*const RECT, text: ?[*]const u16, len: UINT, dx: ?[*]const c_int) callconv(.c) BOOL;
 pub extern fn SetTextColor(dc: HDC, color: COLORREF) callconv(.c) COLORREF;
 pub extern fn SetBkMode(dc: HDC, mode: c_int) callconv(.c) c_int;
 pub extern fn SetBkColor(dc: HDC, color: COLORREF) callconv(.c) COLORREF;
