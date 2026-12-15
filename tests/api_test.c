@@ -387,6 +387,29 @@ int main(void)
         DestroyWindow(paper);
     }
 
+    /* ---- measuring in the middle of a paint ---- */
+    {
+        /* A window that asks for a context to measure with while it paints
+         * keeps painting where it was: the two are not the same context. */
+        HWND left = CreateWindowExA(0, "weentest", "left", WS_POPUP, 0, 0, 100,
+                                    50, NULL, NULL, NULL, NULL);
+        HWND child = CreateWindowExA(0, "weentest", "", WS_CHILD, 40, 20, 30,
+                                     10, left, NULL, NULL, NULL);
+        PAINTSTRUCT ps;
+        HDC paint = BeginPaint(child, &ps);
+        int ox = paint->org_x, oy = paint->org_y;
+        HDC measure = GetDC(NULL);
+        HDC another = GetDC(left);
+        CHECK(measure != paint && another != paint && measure != another,
+              "GetDC hands out a context of its own, not the paint's");
+        CHECK(paint->org_x == ox && paint->org_y == oy,
+              "and the paint's origin stays where it was");
+        ReleaseDC(left, another);
+        ReleaseDC(NULL, measure);
+        EndPaint(child, &ps);
+        DestroyWindow(left);
+    }
+
     /* ---- a font described, and what it comes out as ---- */
     {
         HWND paper = CreateWindowExA(0, "weentest", "paper", WS_POPUP, 0, 0, 200,

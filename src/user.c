@@ -1966,28 +1966,27 @@ static struct ween_dc g_dc; /* single-threaded: one DC serves every paint */
 static int ween_painting;
 static RECT ween_paint_rect;
 
-HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps)
+/* Set `dc` up to draw into `wnd`, and say in `ps` what needs painting. */
+static HDC open_dc(struct ween_dc *dc, HWND wnd, PAINTSTRUCT *ps)
 {
-    if (!wnd || !ps)
-        return NULL;
     struct ween_wnd *top = ween_top_level(wnd);
     int ox, oy;
     ween_client_origin(wnd, &ox, &oy);
 
-    memset(&g_dc, 0, sizeof(g_dc));
-    g_dc.s = &top->surface;
-    g_dc.org_x = ox;
-    g_dc.org_y = oy;
+    memset(dc, 0, sizeof(*dc));
+    dc->s = &top->surface;
+    dc->org_x = ox;
+    dc->org_y = oy;
     RECT cr;
     GetClientRect(wnd, &cr);
-    g_dc.clip_w = cr.right;
-    g_dc.clip_h = cr.bottom;
-    g_dc.text_color = GetSysColor(COLOR_BTNTEXT);
-    g_dc.bk_mode = TRANSPARENT;
-    ween_dc_set_font(&g_dc, wnd->font);
+    dc->clip_w = cr.right;
+    dc->clip_h = cr.bottom;
+    dc->text_color = GetSysColor(COLOR_BTNTEXT);
+    dc->bk_mode = TRANSPARENT;
+    ween_dc_set_font(dc, wnd->font);
 
     memset(ps, 0, sizeof(*ps));
-    ps->hdc = &g_dc;
+    ps->hdc = dc;
     /* What actually needs painting, in the window's own coordinates: an
      * application that looks at this paints a stroke's worth instead of a
      * window's worth. Never larger than the client area, and the whole of it
@@ -2015,7 +2014,14 @@ HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps)
         if (ps->rcPaint.bottom < ps->rcPaint.top)
             ps->rcPaint.bottom = ps->rcPaint.top;
     }
-    return &g_dc;
+    return dc;
+}
+
+HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps)
+{
+    if (!wnd || !ps)
+        return NULL;
+    return open_dc(&g_dc, wnd, ps);
 }
 
 /* A device context for a window outside a paint. What it is for is measuring:
@@ -2025,18 +2031,29 @@ HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps)
  * outside WM_PAINT is drawing over whatever the next paint will put there. */
 HDC GetDC(HWND wnd)
 {
+    /* **Not the context a paint is drawing through.** A window that
+     * measures its text while it paints -- a box that centres what it shows
+     * does -- asks for one of these in the middle of its WM_PAINT, and when
+     * both were the same context the measuring moved the paint's origin to
+     * the window measured with and everything drawn after it went there.
+     * A few are kept in turn, so that one held across another's use stays
+     * as it was set up. */
+    static struct ween_dc ring[8];
+    static int next;
     PAINTSTRUCT ps;
     if (!wnd)
         wnd = g_tops;
     if (!wnd)
         return NULL;
-    return BeginPaint(wnd, &ps);
+    struct ween_dc *dc = &ring[next];
+    next = (next + 1) % (int)(sizeof(ring) / sizeof(ring[0]));
+    return open_dc(dc, wnd, &ps);
 }
 
 int ReleaseDC(HWND wnd, HDC dc)
 {
     (void)wnd;
-    (void)dc; /* the one context is static: there is nothing to give back */
+    (void)dc; /* the contexts are static: there is nothing to give back */
     return 1;
 }
 
