@@ -358,6 +358,30 @@ static void test_pattern_brush(void)
               GetPixel(dc, 0, 0) == RGB(255, 255, 255),
           "with whatever colours the DC has when it fills");
     DeleteObject(brush);
+    {
+        /* White but for its pixel (0, 0), tiled from (3, 1): the black
+         * pixels of a 16 x 16 fill are exactly (3, 1), (11, 1), (3, 9) and
+         * (11, 9). */
+        static const unsigned char dot[16] = { 0x7F, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0,
+                                               0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0 };
+        HBITMAP one = CreateBitmap(8, 8, 1, 1, dot);
+        HBRUSH tile = CreatePatternBrush(one);
+        int x, y, black = 0, placed = 1;
+        DeleteObject(one);
+        SetTextColor(dc, RGB(0, 0, 0));
+        SetBkColor(dc, RGB(255, 255, 255));
+        SetBrushOrgEx(dc, 3, 1, NULL);
+        FillRect(dc, &r, tile);
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 16; x++)
+                if (GetPixel(dc, x, y) == RGB(0, 0, 0)) {
+                    black++;
+                    placed = placed && x % 8 == 3 && y % 8 == 1;
+                }
+        CHECK(black == 4 && placed,
+              "a tile of one dot repeats every 8 pixels from the brush origin");
+        DeleteObject(tile);
+    }
     DeleteDC(dc);
 }
 
