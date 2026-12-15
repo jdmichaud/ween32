@@ -35,6 +35,9 @@ pub const ATOM = u16;
 pub const COLORREF = u32; // 0x00BBGGRR
 pub const LPCSTR = [*:0]const u8;
 pub const LPSTR = [*:0]u8;
+pub const WCHAR = u16;
+pub const LPCWSTR = [*:0]const u16;
+pub const LPWSTR = [*:0]u16;
 
 pub const TRUE: BOOL = 1;
 pub const FALSE: BOOL = 0;
@@ -55,6 +58,9 @@ pub const HACCEL = ?*anyopaque;
 pub const HIMAGELIST = ?*anyopaque;
 pub const HPALETTE = ?*anyopaque;
 pub const HPROPSHEETPAGE = ?*anyopaque;
+pub const HMODULE = HINSTANCE;
+pub const HRSRC = ?*anyopaque;
+pub const HGLOBAL = ?*anyopaque;
 
 pub const POINT = extern struct { x: LONG, y: LONG };
 pub const RECT = extern struct { left: LONG, top: LONG, right: LONG, bottom: LONG };
@@ -382,6 +388,12 @@ pub inline fn GetBValue(c: COLORREF) u8 {
 pub inline fn MAKEINTRESOURCE(i: u16) LPCSTR {
     return @ptrFromInt(@as(usize, i));
 }
+/// The W form can name an odd number, which no aligned UTF-16 pointer can
+/// hold: so it is a byte-aligned one, which any LPCWSTR passes as.
+pub const LPCWSTR_RESOURCE = [*:0]align(1) const u16;
+pub inline fn MAKEINTRESOURCEW(i: u16) LPCWSTR_RESOURCE {
+    return @ptrFromInt(@as(usize, i));
+}
 
 pub const CW_USEDEFAULT: c_int = @bitCast(@as(u32, 0x80000000));
 
@@ -398,6 +410,18 @@ pub const IDC_SIZEWE = MAKEINTRESOURCE(32644);
 pub const IDC_SIZENS = MAKEINTRESOURCE(32645);
 pub const IDC_SIZEALL = MAKEINTRESOURCE(32646);
 pub const IDC_HAND = MAKEINTRESOURCE(32649);
+
+// The resource types, numbers pretending to be strings as the cursors are.
+pub const RT_CURSOR = MAKEINTRESOURCE(1);
+pub const RT_BITMAP = MAKEINTRESOURCE(2);
+pub const RT_ICON = MAKEINTRESOURCE(3);
+pub const RT_MENU = MAKEINTRESOURCE(4);
+pub const RT_DIALOG = MAKEINTRESOURCE(5);
+pub const RT_STRING = MAKEINTRESOURCE(6);
+pub const RT_ACCELERATOR = MAKEINTRESOURCE(9);
+pub const RT_RCDATA = MAKEINTRESOURCE(10);
+pub const RT_GROUP_CURSOR = MAKEINTRESOURCE(12);
+pub const RT_GROUP_ICON = MAKEINTRESOURCE(14);
 
 // ---- USER32: windows and messages ---------------------------------------
 
@@ -521,6 +545,25 @@ pub extern fn LoadIconA(inst: HINSTANCE, name: LPCSTR) callconv(.c) HICON;
 pub extern fn SetCursor(cursor: HCURSOR) callconv(.c) HCURSOR;
 pub extern fn CreateCursor(inst: HINSTANCE, xhot: c_int, yhot: c_int, width: c_int, height: c_int, and_plane: *const anyopaque, xor_plane: *const anyopaque) callconv(.c) HCURSOR;
 pub extern fn DestroyCursor(cursor: HCURSOR) callconv(.c) BOOL;
+pub const ICONINFO = extern struct {
+    fIcon: BOOL,
+    xHotspot: DWORD,
+    yHotspot: DWORD,
+    hbmMask: ?HBITMAP,
+    hbmColor: ?HBITMAP,
+};
+/// The hot spot and two bitmaps of a cursor or an icon; the caller deletes
+/// the bitmaps.
+pub extern fn GetIconInfo(icon: HICON, info: *ICONINFO) callconv(.c) BOOL;
+/// Any resource of the program's own, of a type it names (`"GRIDDATA"`) or
+/// RT_RCDATA, read in place: LockResource gives the bytes, SizeofResource
+/// how many.
+pub extern fn FindResourceA(module: HMODULE, name: LPCSTR, kind: LPCSTR) callconv(.c) HRSRC;
+pub extern fn FindResourceW(module: HMODULE, name: LPCWSTR_RESOURCE, kind: LPCWSTR_RESOURCE) callconv(.c) HRSRC;
+pub extern fn LoadResource(module: HMODULE, res: HRSRC) callconv(.c) HGLOBAL;
+pub extern fn LockResource(data: HGLOBAL) callconv(.c) ?*anyopaque;
+pub extern fn SizeofResource(module: HMODULE, res: HRSRC) callconv(.c) DWORD;
+pub extern fn FreeResource(data: HGLOBAL) callconv(.c) BOOL;
 pub extern fn LoadImageA(inst: HINSTANCE, name: LPCSTR, kind: UINT, cx: c_int, cy: c_int, flags: UINT) callconv(.c) HANDLE;
 /// The menu and the accelerator table a program keeps in its resources.
 /// WordPad's frame is built from both, which is what put them here: the C
