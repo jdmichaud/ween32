@@ -2844,6 +2844,9 @@ UINT GetDlgItemTextA(HWND dlg, int id, LPSTR out, int max);
 BOOL SetDlgItemTextA(HWND dlg, int id, LPCSTR text);
 int GetDlgCtrlID(HWND wnd);
 HWND SetFocus(HWND wnd);
+/* The window under a point of the screen: the frontmost top-level window
+ * there, then its innermost visible child; NULL over no window. */
+HWND WindowFromPoint(POINT p);
 /* The caret of a window (an edit's) hidden for each call until as many
  * ShowCaret calls undo it; a null window means the one with the focus. */
 BOOL HideCaret(HWND wnd);

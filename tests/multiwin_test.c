@@ -137,6 +137,33 @@ int main(void)
         CHECK(b->ndamage && !a->ndamage, "and only that one");
     }
 
+    /* WindowFromPoint: the window on top there, then its innermost child */
+    {
+        HWND child = CreateWindowExA(0, "weensecond", "", WS_CHILD | WS_VISIBLE,
+                                     100, 50, 50, 30, a, NULL, NULL, NULL);
+        HWND over = CreateWindowExA(0, "weensecond", "over",
+                                    WS_POPUP | WS_VISIBLE, 0, 0, 40, 40, NULL,
+                                    NULL, NULL, NULL);
+        POINT p;
+        int ox, oy;
+        ween_client_origin(child, &ox, &oy);
+        p.x = a->x + ox + 5;
+        p.y = a->y + oy + 5;
+        CHECK(WindowFromPoint(p) == child,
+              "WindowFromPoint finds the child under the point");
+        p.x = a->x + 5;
+        p.y = a->y + 5;
+        CHECK(WindowFromPoint(p) == over,
+              "and the window in front where two overlap");
+        ShowWindow(over, SW_HIDE);
+        CHECK(WindowFromPoint(p) == a, "but not a hidden one");
+        p.x = 2000;
+        p.y = 2000;
+        CHECK(WindowFromPoint(p) == NULL, "and nothing over no window");
+        DestroyWindow(over);
+        DestroyWindow(child);
+    }
+
     /* closing one leaves the other alive and still able to paint */
     DestroyWindow(b);
     g_painted_a = 0;

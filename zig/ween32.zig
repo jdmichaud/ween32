@@ -548,6 +548,9 @@ pub extern fn SetWindowLongPtrA(wnd: HWND, index: c_int, value: LONG_PTR) callco
 pub extern fn CallWindowProcA(proc: WNDPROC, wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
 pub extern fn TrackMouseEvent(track: *TRACKMOUSEEVENT) callconv(.c) BOOL;
 pub extern fn GetKeyState(vk: c_int) callconv(.c) SHORT;
+/// The window under a point of the screen: the frontmost top-level window
+/// there, then its innermost visible child; null over no window.
+pub extern fn WindowFromPoint(p: POINT) callconv(.c) ?HWND;
 /// The caret of a window hidden until as many ShowCaret calls undo it.
 pub extern fn HideCaret(wnd: ?HWND) callconv(.c) BOOL;
 pub extern fn ShowCaret(wnd: ?HWND) callconv(.c) BOOL;

@@ -2717,6 +2717,27 @@ static struct ween_wnd *child_at(struct ween_wnd *parent, int x, int y)
     return hit ? child_at(hit, x, y) : parent;
 }
 
+/* **WindowFromPoint**: the window under a point of the screen, the
+ * frontmost top-level window first (`g_tops` is the z-order, head first),
+ * then the innermost child as a click there would find it. A hidden window
+ * is never the answer; a disabled child gives way to its parent, as in
+ * win32. A program dragging something between windows asks it where the
+ * pointer is (Office's toolbar buttons, dragged from one bar to another). */
+HWND WindowFromPoint(POINT p)
+{
+    for (struct ween_wnd *t = g_tops; t; t = t->next_top) {
+        struct ween_wnd *hit;
+        if (!t->visible || p.x < t->x || p.x >= t->x + t->w || p.y < t->y ||
+            p.y >= t->y + t->h)
+            continue;
+        hit = child_at(t, p.x - t->x, p.y - t->y);
+        while (hit != t && (hit->style & WS_DISABLED) && hit->parent)
+            hit = hit->parent;
+        return hit;
+    }
+    return NULL;
+}
+
 /* Hover tracking. A window that asked for it with TrackMouseEvent hears
  * WM_MOUSELEAVE once, when the pointer next goes somewhere else — the
  * one-shot win32 gives, so a control re-arms it each time it is entered. */
