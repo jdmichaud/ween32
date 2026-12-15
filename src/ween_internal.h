@@ -276,8 +276,24 @@ typedef struct ween_gdiobj {
     unsigned char *mask;      /* WEEN_OBJ_ICON: 1 where a pixel is drawn */
     int pen_style, pen_width; /* WEEN_OBJ_PEN: PS_*, and its width in pixels */
     int is_null;              /* NULL_PEN / NULL_BRUSH: draws nothing */
+    /* WEEN_OBJ_BITMAP made with one bit a pixel: its pixels are black (0)
+     * and white (1), and a brush made from it draws in a DC's colours. */
+    int is_mono;
+    /* WEEN_OBJ_BRUSH from CreatePatternBrush: eight by eight pixels, tiled
+     * from the brush origin. A monochrome pattern keeps its bits, 1 for
+     * the background colour, and takes its colours from the DC it fills. */
+    int is_pattern;
+    ween_color pattern[64];
     int is_static;            /* stock/system object: DeleteObject is a no-op */
 } ween_gdiobj;
+
+struct ween_dc;
+HBRUSH ween_halftone_brush(void);
+/* Fills a rectangle of `dc`'s surface (surface coordinates, clipped by the
+ * surface) with a brush: its colour, or its pattern tiled from the DC's
+ * brush origin in the DC's text (0) and background (1) colours. */
+void ween_brush_fill(const struct ween_dc *dc, int x, int y, int w, int h,
+                     const ween_gdiobj *brush);
 
 struct ween_dc {
     ween_surface *s;
@@ -308,6 +324,7 @@ struct ween_dc {
      * coordinates of what it is showing. Zero for every other DC. */
     int vp_x, vp_y;
     int rop2;           /* R2_*: how a pen combines with the destination */
+    int brush_org_x, brush_org_y; /* SetBrushOrgEx, in the window */
     COLORREF bk_color;  /* the gap colour of a styled pen, and OPAQUE text */
     int stretch_mode;   /* SetStretchBltMode */
     int is_memory;      /* CreateCompatibleDC: the surface is a bitmap */
@@ -674,6 +691,9 @@ int ween_scroll_metric(void); /* SM_CXVSCROLL at the system dpi */
 unsigned long ween_now_ms(void);
 void ween_draw_scrollbar(ween_surface *s, int x, int y, int w, int h, int vert,
                          int enabled, int pos, int page, int min, int max);
+void ween_draw_scrollbar_track(ween_surface *s, int x, int y, int w, int h,
+                               int vert, int enabled, int pos, int page,
+                               int min, int max, HDC dc, HBRUSH brush);
 /* The bars a window wears itself (WS_HSCROLL/WS_VSCROLL): how much of the
  * window they take, drawing them, and the mouse landing in one. */
 int ween_wnd_sb_shown(const struct ween_wnd *w, int vert);

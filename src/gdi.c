@@ -103,6 +103,63 @@ HBRUSH CreateSolidBrush(COLORREF color)
     return b;
 }
 
+/* A brush that tiles a bitmap's top-left eight by eight pixels, as Windows
+ * 95 and later do with a bigger one. The bitmap can be deleted after. */
+HBRUSH CreatePatternBrush(HBITMAP bmp)
+{
+    if (!bmp || bmp->kind != WEEN_OBJ_BITMAP || bmp->bitmap.w <= 0 ||
+        bmp->bitmap.h <= 0)
+        return NULL;
+    ween_gdiobj *b = calloc(1, sizeof(*b));
+    if (!b)
+        return NULL;
+    b->kind = WEEN_OBJ_BRUSH;
+    b->is_pattern = 1;
+    b->is_mono = bmp->is_mono;
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
+            b->pattern[y * 8 + x] =
+                bmp->bitmap.px[(size_t)(y % bmp->bitmap.h) * bmp->bitmap.w +
+                               x % bmp->bitmap.w];
+    b->color = b->pattern[0];
+    return b;
+}
+
+/* Where a pattern starts, in the window: the pixel that takes the top-left
+ * of the pattern. */
+BOOL SetBrushOrgEx(HDC dc, int x, int y, POINT *prev)
+{
+    if (!dc)
+        return FALSE;
+    if (prev) {
+        prev->x = dc->brush_org_x;
+        prev->y = dc->brush_org_y;
+    }
+    dc->brush_org_x = x;
+    dc->brush_org_y = y;
+    return TRUE;
+}
+
+void ween_brush_fill(const struct ween_dc *dc, int x, int y, int w, int h,
+                     const ween_gdiobj *brush)
+{
+    if (!brush->is_pattern) {
+        ween_surface_fill(dc->s, x, y, w, h, brush->color);
+        return;
+    }
+    if (ween_surface_clipped_out(dc->s, x, y, w, h))
+        return;
+    ween_color fg = cr_to_px(dc->text_color), bg = cr_to_px(dc->bk_color);
+    int ax = dc->org_x + dc->brush_org_x, ay = dc->org_y + dc->brush_org_y;
+    for (int py = y; py < y + h; py++)
+        for (int px = x; px < x + w; px++) {
+            ween_color c = brush->pattern[((py - ay) & 7) * 8 + ((px - ax) & 7)];
+            if (brush->is_mono)
+                c = c == WEEN_WHITE ? bg : fg;
+            ween_surface_pixel(dc->s, px, py, c);
+        }
+}
+
 /* Font realisation: the engine carries the strikes each face was shipped with
  * — Tahoma, its bold cut, MS Sans Serif and Marlett — and a request picks the
  * face by name and the nearest size it carries, with the weight choosing the
@@ -412,7 +469,7 @@ BOOL FillRect(HDC dc, const RECT *rect, HBRUSH brush)
     int x, y, w, h;
     if (!dc || !rect || !brush || !dc_rect(dc, rect, &x, &y, &w, &h))
         return FALSE;
-    ween_surface_fill(dc->s, x, y, w, h, brush->color);
+    ween_brush_fill(dc, x, y, w, h, brush);
     return TRUE;
 }
 

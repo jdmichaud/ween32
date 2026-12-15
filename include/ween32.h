@@ -315,6 +315,10 @@ typedef struct tagCREATESTRUCTA {
 #define SC_KEYMENU 0xF100
 #define SC_CONTEXTHELP 0xF180
 #define WM_NOTIFY 0x004E
+/* A SCROLLBAR control asks its parent what to fill its track with: wParam
+ * is the DC it paints with, lParam the control; the answer is an HBRUSH,
+ * which DefWindowProc gives with the DC's colours set. */
+#define WM_CTLCOLORSCROLLBAR 0x0137
 /* What a parent is told about its own children. win32 sends this when a child
  * is created, when one is destroyed, and when one is pressed; only the destroy
  * half is here, because that is the half something depends on — a control that
@@ -3466,6 +3470,13 @@ int SetBkMode(HDC dc, int mode);
 DWORD GetSysColor(int index);
 HBRUSH GetSysColorBrush(int index);
 HBRUSH CreateSolidBrush(COLORREF color);
+/* Tiles the top-left 8x8 of a bitmap. A one-bit bitmap (CreateBitmap with
+ * one bit a pixel) draws its 0 bits in the DC's text colour and its 1 bits
+ * in its background colour. FillRect fills with the pattern; the other
+ * fills use its top-left pixel. */
+HBRUSH CreatePatternBrush(HBITMAP bmp);
+/* Where a pattern starts, in the window. */
+BOOL SetBrushOrgEx(HDC dc, int x, int y, POINT *prev);
 HFONT CreateFontA(int height, int width, int escapement, int orientation,
                   int weight, DWORD italic, DWORD underline, DWORD strike_out,
                   DWORD charset, DWORD out_precision, DWORD clip_precision,

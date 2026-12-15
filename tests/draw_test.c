@@ -326,6 +326,95 @@ static void test_window_scrollbars(void)
     DestroyWindow(plain);
 }
 
+/* A pattern brush from a one-bit bitmap: the 0 bits in the text colour, the
+ * 1 bits in the background colour, tiled from the brush origin. */
+static void test_pattern_brush(void)
+{
+    static const unsigned char bits[16] = { 0x55, 0, 0xAA, 0, 0x55, 0, 0xAA, 0,
+                                            0x55, 0, 0xAA, 0, 0x55, 0, 0xAA, 0 };
+    HDC dc = scratch(16, 16, NULL);
+    HBITMAP mono = CreateBitmap(8, 8, 1, 1, bits);
+    HBRUSH brush = CreatePatternBrush(mono);
+    RECT r = { 0, 0, 16, 16 };
+    char buf[32];
+    DeleteObject(mono);
+    CHECK(brush != NULL, "a pattern brush is made from a one-bit bitmap");
+    SetTextColor(dc, RGB(0, 0, 0));
+    SetBkColor(dc, RGB(255, 255, 255));
+    FillRect(dc, &r, brush);
+    CHECK(strcmp(row_of(dc, 0, 0, 8, buf), "#.#.#.#.") == 0 &&
+              strcmp(row_of(dc, 0, 1, 8, buf), ".#.#.#.#") == 0,
+          "its 0 bits take the text colour, its 1 bits the background");
+    SetBrushOrgEx(dc, 1, 0, NULL);
+    FillRect(dc, &r, brush);
+    CHECK(strcmp(row_of(dc, 0, 0, 8, buf), ".#.#.#.#") == 0,
+          "and it starts at the brush origin");
+    SetTextColor(dc, RGB(255, 0, 0));
+    FillRect(dc, &r, brush);
+    CHECK(GetPixel(dc, 1, 0) == RGB(255, 0, 0) &&
+              GetPixel(dc, 0, 0) == RGB(255, 255, 255),
+          "with whatever colours the DC has when it fills");
+    DeleteObject(brush);
+    DeleteDC(dc);
+}
+
+/* A SCROLLBAR control fills its track with what its parent answers to
+ * WM_CTLCOLORSCROLLBAR, in the colours the parent set; DefWindowProc
+ * answers with the face and white checker. */
+static int g_black_track;
+
+static LRESULT CALLBACK ctlcolor_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_CTLCOLORSCROLLBAR && g_black_track) {
+        HDC dc = (HDC)wp;
+        SetTextColor(dc, RGB(0, 0, 0));
+        SetBkColor(dc, RGB(255, 255, 255));
+        return (LRESULT)ween_halftone_brush();
+    }
+    return DefWindowProcA(w, m, wp, lp);
+}
+
+static void test_ctlcolor_scrollbar(void)
+{
+    WNDCLASSA wc;
+    HWND host, bar;
+    HDC dc;
+    SCROLLINFO si;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = ctlcolor_proc;
+    wc.lpszClassName = "ween32CtlColorTest";
+    RegisterClassA(&wc);
+    host = CreateWindowExA(0, "ween32CtlColorTest", "host",
+                           WS_POPUP | WS_VISIBLE, 0, 0, 200, 200, NULL, NULL,
+                           NULL, NULL);
+    bar = CreateWindowExA(0, "SCROLLBAR", "", WS_CHILD | WS_VISIBLE | SBS_VERT,
+                          0, 0, 16, 120, host, NULL, NULL, NULL);
+    memset(&si, 0, sizeof si);
+    si.cbSize = sizeof si;
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.nMin = 1;
+    si.nMax = 100;
+    si.nPage = 10;
+    si.nPos = 1;
+    SetScrollInfo(bar, SB_CTL, &si, FALSE);
+    UpdateWindow(host);
+    dc = GetDC(bar);
+    /* below the thumb, at the bar's foot: the track starts at row 16 */
+    CHECK(GetPixel(dc, 4, 100) == GetSysColor(COLOR_BTNFACE) &&
+              GetPixel(dc, 5, 100) == RGB(255, 255, 255),
+          "by default the track is the face and white checker");
+    ReleaseDC(bar, dc);
+    g_black_track = 1;
+    InvalidateRect(bar, NULL, FALSE);
+    UpdateWindow(host);
+    dc = GetDC(bar);
+    CHECK(GetPixel(dc, 4, 100) == RGB(0, 0, 0) &&
+              GetPixel(dc, 5, 100) == RGB(255, 255, 255),
+          "and in the colours its parent sets for WM_CTLCOLORSCROLLBAR");
+    ReleaseDC(bar, dc);
+    DestroyWindow(host);
+}
+
 /* DrawFocusRect, whose dots were measured against the machine while Paint's
  * page was being sized: the pattern falls on the coordinates of the window
  * being drawn in, and the corner where two of the four inverted strips
@@ -416,6 +505,8 @@ int main(void)
     test_window_scrollbars();
     test_focus_rect();
     test_clip_rect();
+    test_pattern_brush();
+    test_ctlcolor_scrollbar();
     printf(g_failures ? "%d failure(s)\n" : "draw_test: all passed\n",
            g_failures);
     return g_failures ? 1 : 0;

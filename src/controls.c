@@ -106,6 +106,16 @@ int ween_corner_taken(HWND wnd)
 void ween_draw_scrollbar(ween_surface *s, int x, int y, int w, int h, int vert,
                          int enabled, int pos, int page, int min, int max)
 {
+    ween_draw_scrollbar_track(s, x, y, w, h, vert, enabled, pos, page, min,
+                              max, NULL, NULL);
+}
+
+/* The same, with the track filled with `brush` in `dc`'s colours when both
+ * are given: what a SCROLLBAR control's parent chose. */
+void ween_draw_scrollbar_track(ween_surface *s, int x, int y, int w, int h,
+                               int vert, int enabled, int pos, int page,
+                               int min, int max, HDC dc, HBRUSH brush)
+{
     int sz = ween_scroll_metric();
     int len = vert ? h : w;
     int track = len - 2 * sz;
@@ -121,7 +131,12 @@ void ween_draw_scrollbar(ween_surface *s, int x, int y, int w, int h, int vert,
     if (track <= 0)
         return;
 
-    if (vert)
+    if (dc && brush) {
+        if (vert)
+            ween_brush_fill(dc, x, y + sz, w, track, brush);
+        else
+            ween_brush_fill(dc, x + sz, y, track, h, brush);
+    } else if (vert)
         ween_classic_scroll_track(s, x, y + sz, w, track);
     else
         ween_classic_scroll_track(s, x + sz, y, track, h);
@@ -777,9 +792,22 @@ static LRESULT scrollbar_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                                   oy + (vert ? bh : 0),
                                   vert ? wnd->w : corner,
                                   vert ? corner : wnd->h, WEEN_FACE);
-            ween_draw_scrollbar(&top->surface, ox, oy, bw, bh, vert, 1,
-                                wnd->scroll_pos, wnd->scroll_page,
-                                wnd->scroll_min, wnd->scroll_max);
+            {
+                /* The parent chooses the track's brush and colours; a parent
+                 * that answers nothing gets what DefWindowProc gives. */
+                HWND parent = GetParent(wnd);
+                HBRUSH brush = parent ? (HBRUSH)SendMessageA(
+                                            parent, WM_CTLCOLORSCROLLBAR,
+                                            (WPARAM)ps.hdc, (LPARAM)wnd)
+                                      : NULL;
+                if (!brush)
+                    brush = (HBRUSH)DefWindowProcA(wnd, WM_CTLCOLORSCROLLBAR,
+                                                   (WPARAM)ps.hdc, (LPARAM)wnd);
+                ween_draw_scrollbar_track(&top->surface, ox, oy, bw, bh, vert,
+                                          1, wnd->scroll_pos, wnd->scroll_page,
+                                          wnd->scroll_min, wnd->scroll_max,
+                                          ps.hdc, brush);
+            }
             EndPaint(wnd, &ps);
         }
         return 0;

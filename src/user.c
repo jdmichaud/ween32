@@ -2018,6 +2018,7 @@ static HDC open_dc(struct ween_dc *dc, HWND wnd, PAINTSTRUCT *ps)
     dc->clip_w = cr.right;
     dc->clip_h = cr.bottom;
     dc->text_color = GetSysColor(COLOR_BTNTEXT);
+    dc->bk_color = RGB(255, 255, 255); /* a fresh DC's, as in win32 */
     dc->bk_mode = TRANSPARENT;
     ween_dc_set_font(dc, wnd->font);
 
@@ -3856,9 +3857,28 @@ int ween_menu_keydown(HWND wnd, unsigned vk, LPARAM lp)
     return 0;
 }
 
+/* The brush a scroll bar's track is filled with when its parent does not
+ * choose: the one-pixel checker of Windows, in face and highlight. */
+HBRUSH ween_halftone_brush(void)
+{
+    static ween_gdiobj brush = { .kind = WEEN_OBJ_BRUSH, .is_pattern = 1,
+                                 .is_mono = 1, .is_static = 1 };
+    if (!brush.pattern[1])
+        for (int i = 0; i < 64; i++)
+            brush.pattern[i] = ((i / 8 + i % 8) & 1) ? WEEN_WHITE : WEEN_BLACK;
+    return &brush;
+}
+
 LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_CTLCOLORSCROLLBAR:
+        /* As Windows answers it when the highlight is the window colour:
+         * the checker, face on the pixels of the brush origin's parity and
+         * highlight on the others. */
+        SetTextColor((HDC)wp, GetSysColor(COLOR_BTNFACE));
+        SetBkColor((HDC)wp, GetSysColor(COLOR_BTNHIGHLIGHT));
+        return (LRESULT)ween_halftone_brush();
     case WM_KEYDOWN:
         /* Alt, F10 and Alt+letter belong to the menu bar wherever they are
          * pressed, which is why they are answered here rather than by

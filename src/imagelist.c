@@ -27,7 +27,7 @@ struct ween_imagelist {
 
 HBITMAP CreateBitmap(int w, int h, UINT planes, UINT bpp, const void *bits)
 {
-    if (w <= 0 || h <= 0 || planes != 1 || (bpp != 24 && bpp != 32))
+    if (w <= 0 || h <= 0 || planes != 1 || (bpp != 1 && bpp != 24 && bpp != 32))
         return NULL;
     ween_gdiobj *b = calloc(1, sizeof(*b));
     if (!b)
@@ -37,7 +37,17 @@ HBITMAP CreateBitmap(int w, int h, UINT planes, UINT bpp, const void *bits)
         free(b);
         return NULL;
     }
-    if (bits) {
+    if (bpp == 1) {
+        /* Rows of whole 16-bit words, the high bit first: a 1 is white. */
+        const unsigned char *src = bits;
+        int stride = ((w + 15) / 16) * 2;
+        b->is_mono = 1;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int on = src && (src[(size_t)y * stride + x / 8] >> (7 - x % 8)) & 1;
+                b->bitmap.px[(size_t)y * w + x] = on ? WEEN_WHITE : WEEN_BLACK;
+            }
+    } else if (bits) {
         const unsigned char *src = bits;
         int stride = bpp / 8;
         for (int y = 0; y < h; y++) {
