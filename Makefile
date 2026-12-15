@@ -35,7 +35,7 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/font_test \
         tests/monkey_test \
         tests/richedit_test tests/richdrag_test tests/caption_test \
-        tests/damage_test tests/capture_test
+        tests/damage_test tests/capture_test tests/peek_test
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -161,6 +161,9 @@ tests/damage_test: tests/damage_test.c libween32.a
 
 tests/capture_test: tests/capture_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/capture_test.c libween32.a $(LIBS)
+
+tests/peek_test: tests/peek_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/peek_test.c libween32.a $(LIBS)
 
 test: $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done

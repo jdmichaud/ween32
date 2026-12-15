@@ -532,6 +532,10 @@ pub extern fn LoadAcceleratorsA(instance: HINSTANCE, name: LPCSTR) callconv(.c) 
 pub extern fn MessageBoxA(owner: ?HWND, text: LPCSTR, caption: LPCSTR, kind: UINT) callconv(.c) c_int;
 
 pub extern fn GetMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT) callconv(.c) BOOL;
+pub extern fn PeekMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT, remove: UINT) callconv(.c) BOOL;
+pub const PM_NOREMOVE = 0x0000;
+pub const PM_REMOVE = 0x0001;
+pub const PM_NOYIELD = 0x0002;
 pub extern fn TranslateMessage(msg: *const MSG) callconv(.c) BOOL;
 pub extern fn DispatchMessageA(msg: *const MSG) callconv(.c) LRESULT;
 pub extern fn PostQuitMessage(code: c_int) callconv(.c) void;

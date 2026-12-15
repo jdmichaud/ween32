@@ -3364,6 +3364,66 @@ void ween_replay_event(const ween_event *ev)
     g_has_replay = 1;
 }
 
+/* A backend event, handed to the window it belongs to. */
+static void route_event(ween_event *ev)
+{
+    struct ween_wnd *target = g_active;
+    if (ev->win) {
+        for (struct ween_wnd *t = g_tops; t; t = t->next_top)
+            if (t->backend_win == ev->win)
+                target = t;
+        if (!target)
+            return;
+        /* What a window is sent is not what makes it the active one. A
+         * press is a person turning to it, and that does; a repaint, the
+         * pointer crossing it, or a key are none of them. A key least of
+         * all: it arrives at whatever window the window system thinks
+         * has the keyboard, and a palette it handed the keyboard to on
+         * its own account must not take the typing away from the window
+         * being worked in. Where a key goes is settled here, not there. */
+        if (ev->kind == WEEN_EV_MOUSE_DOWN &&
+            !(target->ex_style & WS_EX_NOACTIVATE)) {
+            ween_set_active(target);
+            if (!g_focus || ween_top_level(g_focus) != target)
+                g_focus = target;
+        }
+    } else {
+        /* A backend that does not say which window an event was in —
+         * the headless one — leaves it to be worked out from where the
+         * pointer is, which is what a window system does anyway. A press
+         * over a popup belongs to the popup even though the popup is not
+         * the active window; that is how a menu, or a box of suggestions
+         * under a field, is reached at all. */
+        struct ween_wnd *over = pointer_over(target, ev);
+        if (!target)
+            return;
+        if (over != target) {
+            pump_event(over, ev);
+            return;
+        }
+    }
+    pump_event(target, ev);
+}
+
+/* What a nested loop handed back, if anything: delivered now. */
+static int take_replay(void)
+{
+    ween_event ev = g_replay;
+    struct ween_wnd *target = g_active;
+    if (!g_has_replay)
+        return 0;
+    g_has_replay = 0;
+    if (ev.win)
+        for (struct ween_wnd *t = g_tops; t; t = t->next_top)
+            if (t->backend_win == ev.win)
+                target = t;
+    if (target) {
+        g_active = target;
+        pump_event(target, &ev);
+    }
+    return 1;
+}
+
 BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
 {
     (void)wnd;
@@ -3396,20 +3456,8 @@ BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
             msg->wParam = (WPARAM)g_quit_code;
             return FALSE;
         }
-        if (g_has_replay) { /* something a nested loop handed back */
-            ween_event ev = g_replay;
-            struct ween_wnd *target = g_active;
-            g_has_replay = 0;
-            if (ev.win)
-                for (struct ween_wnd *t = g_tops; t; t = t->next_top)
-                    if (t->backend_win == ev.win)
-                        target = t;
-            if (target) {
-                g_active = target;
-                pump_event(target, &ev);
-            }
+        if (take_replay()) /* something a nested loop handed back */
             continue;
-        }
         /* Idle: paint (WM_PAINT is lowest priority, as in USER32), then block
          * for input. */
         ween_flush_paint();
@@ -3429,42 +3477,112 @@ BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
             fire_due_timers();
             continue;
         }
-        struct ween_wnd *target = g_active;
-        if (ev.win) {
-            for (struct ween_wnd *t = g_tops; t; t = t->next_top)
-                if (t->backend_win == ev.win)
-                    target = t;
-            if (!target)
-                continue;
-            /* What a window is sent is not what makes it the active one. A
-             * press is a person turning to it, and that does; a repaint, the
-             * pointer crossing it, or a key are none of them. A key least of
-             * all: it arrives at whatever window the window system thinks
-             * has the keyboard, and a palette it handed the keyboard to on
-             * its own account must not take the typing away from the window
-             * being worked in. Where a key goes is settled here, not there. */
-            if (ev.kind == WEEN_EV_MOUSE_DOWN &&
-                !(target->ex_style & WS_EX_NOACTIVATE)) {
-                ween_set_active(target);
-                if (!g_focus || ween_top_level(g_focus) != target)
-                    g_focus = target;
-            }
-        } else {
-            /* A backend that does not say which window an event was in —
-             * the headless one — leaves it to be worked out from where the
-             * pointer is, which is what a window system does anyway. A press
-             * over a popup belongs to the popup even though the popup is not
-             * the active window; that is how a menu, or a box of suggestions
-             * under a field, is reached at all. */
-            struct ween_wnd *over = pointer_over(target, &ev);
-            if (!target)
-                continue;
-            if (over != target) {
-                pump_event(over, &ev);
-                continue;
-            }
+        route_event(&ev);
+    }
+}
+
+/* Whether a queued message passes a PeekMessage filter: the window or any
+ * of its children, or with (HWND)-1 only the messages posted to no window;
+ * and a range of message numbers, both ends included, where 0 and 0 mean
+ * every one. */
+static int msg_passes(const MSG *m, HWND wnd, UINT min, UINT max)
+{
+    if (wnd == (HWND)-1) {
+        if (m->hwnd)
+            return 0;
+    } else if (wnd) {
+        struct ween_wnd *w = m->hwnd;
+        while (w && w != wnd)
+            w = w->parent;
+        if (!w)
+            return 0;
+    }
+    if (min || max)
+        return m->message >= min && m->message <= max;
+    return 1;
+}
+
+/* The first queued message that passes the filter, taken out of the ring
+ * when asked to: those behind it close up, so the order of the rest is
+ * kept. Messages for windows already destroyed are dropped on the way. */
+static int queue_take(MSG *msg, HWND wnd, UINT min, UINT max, int remove)
+{
+    for (int i = g_qhead; i != g_qtail; i = (i + 1) % g_qcap) {
+        int dead = g_queue[i].hwnd && g_queue[i].hwnd->destroyed;
+        if (!dead && !msg_passes(&g_queue[i], wnd, min, max))
+            continue;
+        if (!dead) {
+            *msg = g_queue[i];
+            if (!remove)
+                return 1;
+            g_shift_down = (g_qmods[i] & 1) != 0;
+            g_ctrl_down = (g_qmods[i] & 2) != 0;
+            g_alt_down = (g_qmods[i] & 4) != 0;
         }
-        pump_event(target, &ev);
+        for (int j = i, k = (i + 1) % g_qcap; k != g_qtail;
+             j = k, k = (k + 1) % g_qcap) {
+            g_queue[j] = g_queue[k];
+            g_qmods[j] = g_qmods[k];
+        }
+        g_qtail = (g_qtail + g_qcap - 1) % g_qcap;
+        if (!dead)
+            return 1;
+        i = (i + g_qcap - 1) % g_qcap; /* look at what closed up into i */
+    }
+    return 0;
+}
+
+/* GetMessage that does not wait. What has already happened is taken in
+ * first -- the backend's pending events, a due timer, a press a menu handed
+ * back -- exactly as GetMessage would take it in, and then the queue is
+ * looked at; if nothing in it passes the filter, waiting repaints are done
+ * (Windows would hand them over as WM_PAINT at this point) and the answer
+ * is 0, at once.
+ *
+ * Under the headless backend the scripted events are the queue, as they are
+ * for GetMessage: each call takes in the next of them until something is
+ * there to return. The end of the script is an empty queue here and not a
+ * quit, which only GetMessage concludes from it. */
+BOOL PeekMessageA(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove)
+{
+    int take = (remove & PM_REMOVE) != 0;
+    if (!msg)
+        return FALSE;
+    for (;;) {
+        if (queue_take(msg, wnd, min, max, take))
+            return TRUE;
+        /* WM_QUIT is not posted to a window: it comes out once the queue
+         * has nothing else, whatever window was asked for */
+        if (g_quit && ((!min && !max) || (WM_QUIT >= min && WM_QUIT <= max))) {
+            memset(msg, 0, sizeof(*msg));
+            msg->message = WM_QUIT;
+            msg->wParam = (WPARAM)g_quit_code;
+            if (take)
+                g_quit = g_quit_scripted = 0;
+            return TRUE;
+        }
+        if (take_replay())
+            continue;
+        if (!g_tops || !ween_active_backend)
+            return FALSE;
+        if (timer_timeout() == 0) {
+            int before = g_qtail;
+            fire_due_timers();
+            if (g_qtail != before)
+                continue;
+        }
+        ween_event ev = ween_active_backend->next_event(g_tops->backend_win, 0);
+        if (ev.kind == WEEN_EV_NONE || ev.kind == WEEN_EV_END) {
+            ween_flush_paint();
+            /* a paint may post, and the window it painted may want it now */
+            return queue_take(msg, wnd, min, max, take);
+        }
+        if (ev.kind == WEEN_EV_TIME) {
+            g_virtual_ms += (unsigned long)ev.x;
+            fire_due_timers();
+            continue;
+        }
+        route_event(&ev);
     }
 }
 

@@ -2879,6 +2879,12 @@ BOOL ReleaseCapture(void);
 HWND GetCapture(void);
 
 BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max);
+/* GetMessage without the wait: 0 at once when nothing passes the filter.
+ * PM_NOREMOVE leaves what it returns in the queue. */
+#define PM_NOREMOVE 0x0000
+#define PM_REMOVE 0x0001
+#define PM_NOYIELD 0x0002
+BOOL PeekMessageA(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove);
 /* Timers. SetTimer with an id that is already running resets it; with a NULL
  * window it allocates an id and returns it. lpTimerFunc, when given, is called
  * by DispatchMessage instead of the window procedure. */

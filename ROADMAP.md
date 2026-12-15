@@ -89,7 +89,6 @@ that no application has asked for:
   along a walk.
 
 - [ ] **A handful of calls no application here has asked for yet**:
-  `PeekMessageA` (so a message loop could run more than once in a process),
   `DrawState`, `WM_ERASEBKGND`, `WM_CTLCOLORSTATIC`/`WM_CTLCOLOREDIT`, and
   `WM_NCACTIVATE` — a window already draws the inactive caption when the
   keyboard leaves it, but it does not tell the application.
@@ -572,10 +571,10 @@ Shortcuts the current code takes deliberately; each is a candidate task.
   symbol tells it so more honestly than a call that pretends.
 - **`SetBkMode(OPAQUE)` is accepted but unimplemented** (`src/gdi.c:322`):
   text is always drawn transparent.
-- **No `PeekMessageA`**, so a message loop can only be run once per process:
-  `WM_QUIT` is final. (`SetWindowLongPtrA`/`CallWindowProcA`, `PostMessageA`
-  and `GetDC`/`ReleaseDC` are all there now, and the explorer subclasses both
-  a list view's label editor and a combo box's field.)
+- **`GetMessageA` takes `WM_QUIT` as final**: once it has returned 0 it
+  goes on returning 0. `PeekMessageA` with `PM_REMOVE` takes the quit away,
+  as Windows does, and honours its window and range filters; `GetMessageA`
+  still ignores its filters.
 - **The keyboard cues are one flag for the process, not one per window.**
   Win32 keeps UISF_HIDEACCEL per window and passes it down the tree, so a
   menu bar can put its underlines away when its menu closes while a dialog
