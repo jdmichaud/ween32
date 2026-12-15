@@ -1933,6 +1933,20 @@ pub const FSHIFT = 0x04;
 pub const FCONTROL = 0x08;
 pub const FALT = 0x10;
 pub const WM_NEXTDLGCTL = 0x0028;
+pub const WM_GETDLGCODE = 0x0087;
+/// What a control answers to WM_GETDLGCODE: the keys it keeps from the
+/// dialog's own navigation.
+pub const DLGC_WANTARROWS = 0x0001;
+pub const DLGC_WANTTAB = 0x0002;
+pub const DLGC_WANTALLKEYS = 0x0004;
+pub const DLGC_WANTMESSAGE = 0x0004;
+pub const DLGC_HASSETSEL = 0x0008;
+pub const DLGC_DEFPUSHBUTTON = 0x0010;
+pub const DLGC_UNDEFPUSHBUTTON = 0x0020;
+pub const DLGC_RADIOBUTTON = 0x0040;
+pub const DLGC_WANTCHARS = 0x0080;
+pub const DLGC_STATIC = 0x0100;
+pub const DLGC_BUTTON = 0x2000;
 pub const MB_OK = 0x00000000;
 pub const MB_OKCANCEL = 0x00000001;
 pub const MB_YESNOCANCEL = 0x00000003;
