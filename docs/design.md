@@ -60,7 +60,9 @@ built from — and `draw.c` the drawing half of GDI that a paint program needs.
 A top-level window owns one native (X11) window and one surface; the library
 draws the non-client chrome (caption, close box, drag) in `DefWindowProcA`,
 controls are child windows hit-tested down the tree — USER32's shape, scoped
-down. The backends only blit the finished buffer and report input; they never
+down. What has to be painted again is a short list of rectangles per
+top-level, and the tree is painted once per rectangle: a window between two
+that asked is left alone, as it is under Windows' update regions. The backends only blit the finished buffer and report input; they never
 draw. On Windows there is no backend: your code just uses the real thing.
 
 ## Build

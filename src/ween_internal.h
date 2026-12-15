@@ -524,13 +524,23 @@ struct ween_wnd {
     struct ween_wnd *next_top; /* the process's top-level windows, newest first */
     ween_surface surface;
     void *backend_win;
-    int dirty;
     /* What of the surface has to be painted again, in surface coordinates.
      * Only a top-level has one: it owns the surface its children draw into.
      * Everything that asks for a repaint adds its rectangle to this, and the
      * paint pass clips to it -- which is the difference between a stroke of
-     * a pencil costing the pixels under it and costing the whole window. */
-    RECT damage;
+     * a pencil costing the pixels under it and costing the whole window.
+     *
+     * **A short list, not one rectangle.** It was one, the box around
+     * everything asked for, and a change in a field at the top of a frame
+     * and one in a status bar at its foot repainted everything between
+     * them. Worse, a window that forgot to ask for its own repaint was
+     * repainted anyway when it sat between two that did, which hid the bug
+     * here and left it showing on Windows, where each window has an update
+     * region of its own. The tree is painted once per rectangle; when the
+     * list is full the two that cost least to merge are merged. */
+#define WEEN_DAMAGE_MAX 8
+    int ndamage;
+    RECT damage[WEEN_DAMAGE_MAX];
     int nc_close_pressed;   /* close-box tracking */
     int nc_button_pressed;  /* 1 maximize, 2 minimize, 0 none */
     int maximized;          /* drawn as restore, and SC_MAXIMIZE toggles it */

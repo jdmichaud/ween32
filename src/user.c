@@ -1717,29 +1717,98 @@ HWND SetFocus(HWND wnd)
     return prev;
 }
 
+static RECT rect_union(const RECT *a, const RECT *b)
+{
+    RECT u = *a;
+    if (b->left < u.left)
+        u.left = b->left;
+    if (b->top < u.top)
+        u.top = b->top;
+    if (b->right > u.right)
+        u.right = b->right;
+    if (b->bottom > u.bottom)
+        u.bottom = b->bottom;
+    return u;
+}
+
+static long rect_area(const RECT *r)
+{
+    return (long)(r->right - r->left) * (long)(r->bottom - r->top);
+}
+
+static void damage_drop(struct ween_wnd *top, int i)
+{
+    top->damage[i] = top->damage[--top->ndamage];
+}
+
+/* One rectangle into a top-level's list. One already inside another adds
+ * nothing; two that overlap become their bounding box, so that no pixel is
+ * painted twice in one pass. When the list is full, the two -- the new one
+ * included -- whose bounding box adds the least area are merged: closest
+ * in the sense that matters, the pixels painted that nobody asked for. */
+static void damage_add(struct ween_wnd *top, RECT r)
+{
+    int i;
+    for (i = 0; i < top->ndamage; i++) {
+        const RECT *d = &top->damage[i];
+        if (r.left >= d->left && r.top >= d->top && r.right <= d->right &&
+            r.bottom <= d->bottom)
+            return;
+    }
+    for (i = 0; i < top->ndamage;) {
+        const RECT *d = &top->damage[i];
+        if (r.left < d->right && d->left < r.right && r.top < d->bottom &&
+            d->top < r.bottom) {
+            r = rect_union(&r, d);
+            damage_drop(top, i);
+            i = 0; /* grown: what it missed before it may touch now */
+            continue;
+        }
+        i++;
+    }
+    if (top->ndamage == WEEN_DAMAGE_MAX) {
+        /* index WEEN_DAMAGE_MAX stands for the new one */
+        int bi = 0, bj = 1;
+        long best = -1;
+        for (i = 0; i <= WEEN_DAMAGE_MAX; i++)
+            for (int j = i + 1; j <= WEEN_DAMAGE_MAX; j++) {
+                const RECT *a = &top->damage[i];
+                const RECT *b = j < WEEN_DAMAGE_MAX ? &top->damage[j] : &r;
+                RECT u = rect_union(a, b);
+                long cost = rect_area(&u) - rect_area(a) - rect_area(b);
+                if (best < 0 || cost < best) {
+                    best = cost;
+                    bi = i;
+                    bj = j;
+                }
+            }
+        if (bj == WEEN_DAMAGE_MAX) {
+            RECT u = rect_union(&top->damage[bi], &r);
+            damage_drop(top, bi);
+            damage_add(top, u);
+        } else {
+            RECT u = rect_union(&top->damage[bi], &top->damage[bj]);
+            damage_drop(top, bj); /* the higher first: the swap moves the last */
+            damage_drop(top, bi);
+            damage_add(top, u);
+            damage_add(top, r);
+        }
+        return;
+    }
+    top->damage[top->ndamage++] = r;
+}
+
 /* Add a rectangle of the surface to what has to be painted again. */
 void ween_damage_rect(struct ween_wnd *w, int x, int y, int cx, int cy)
 {
-    struct ween_wnd *top;
+    RECT r;
     if (!w || cx <= 0 || cy <= 0)
         return;
-    top = ween_top_level(w);
-    if (!top->dirty) { /* the first of the frame: it *is* the damage */
-        top->damage.left = x;
-        top->damage.top = y;
-        top->damage.right = x + cx;
-        top->damage.bottom = y + cy;
-        top->dirty = 1;
-        return;
-    }
-    if (x < top->damage.left)
-        top->damage.left = x;
-    if (y < top->damage.top)
-        top->damage.top = y;
-    if (x + cx > top->damage.right)
-        top->damage.right = x + cx;
-    if (y + cy > top->damage.bottom)
-        top->damage.bottom = y + cy;
+    r.left = x;
+    r.top = y;
+    r.right = x + cx;
+    r.bottom = y + cy;
+    damage_add(ween_top_level(w), r);
 }
 
 /* The whole of a top-level, which is what most things that ask for a repaint
@@ -1785,9 +1854,11 @@ BOOL InvalidateRect(HWND wnd, const RECT *rect, BOOL erase)
 /* ---- painting ----------------------------------------------------------- */
 
 static struct ween_dc g_dc; /* single-threaded: one DC serves every paint */
-/* Whether a paint pass is running: the damage is still what is being
- * painted, though the flag that asked for it has been cleared. */
+/* Whether a paint pass is running, and the rectangle of the list it is
+ * painting: the list itself has been emptied by then, so that whatever a
+ * window asks for while it paints waits for the next pass. */
 static int ween_painting;
+static RECT ween_paint_rect;
 
 HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps)
 {
@@ -1816,8 +1887,13 @@ HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps)
      * window's worth. Never larger than the client area, and the whole of it
      * when nothing narrower was asked for. */
     ps->rcPaint = cr;
-    if (top->dirty || ween_painting) {
-        RECT d = top->damage;
+    if (top->ndamage || ween_painting) {
+        RECT d = ween_paint_rect;
+        if (!ween_painting) { /* outside a pass: all that is waiting */
+            d = top->damage[0];
+            for (int i = 1; i < top->ndamage; i++)
+                d = rect_union(&d, &top->damage[i]);
+        }
         int l = d.left - ox, t = d.top - oy;
         int r = d.right - ox, b = d.bottom - oy;
         if (l > ps->rcPaint.left)
@@ -1937,34 +2013,48 @@ static void paint_tree(struct ween_wnd *w)
 
 static void flush_one(struct ween_wnd *top)
 {
-    RECT d;
-    if (!top || !top->dirty)
+    RECT list[WEEN_DAMAGE_MAX], box = { 0, 0, 0, 0 };
+    int n, painted = 0;
+    if (!top || !top->ndamage)
         return;
-    top->dirty = 0;
+    n = top->ndamage;
+    memcpy(list, top->damage, (size_t)n * sizeof list[0]);
+    top->ndamage = 0;
     ween_painting = 1;
-    /* Everything below draws through the damaged rectangle, which is what
-     * makes a small change cost a small paint: the frame, the children and
-     * anything dropped down over them are all clipped to it. */
-    d = top->damage;
-    if (d.left < 0)
-        d.left = 0;
-    if (d.top < 0)
-        d.top = 0;
-    if (d.right > top->surface.w)
-        d.right = top->surface.w;
-    if (d.bottom > top->surface.h)
-        d.bottom = top->surface.h;
-    if (d.right <= d.left || d.bottom <= d.top)
-        return;
-    ween_surface_clip(&top->surface, d.left, d.top, d.right - d.left,
-                      d.bottom - d.top);
-    SendMessageA(top, WM_NCPAINT, 0, 0);
-    paint_tree(top);
-    ween_surface_clip(&top->surface, d.left, d.top, d.right - d.left,
-                      d.bottom - d.top);
-    if (ween_active_backend)
-        ween_active_backend->present(top->backend_win, &top->surface, &d);
+    /* Everything below draws through one damaged rectangle at a time, which
+     * is what makes a small change cost a small paint: the frame, the
+     * children and anything dropped down over them are all clipped to it,
+     * and a window that lies between two of them is not painted at all. */
+    for (int i = 0; i < n; i++) {
+        RECT d = list[i];
+        if (d.left < 0)
+            d.left = 0;
+        if (d.top < 0)
+            d.top = 0;
+        if (d.right > top->surface.w)
+            d.right = top->surface.w;
+        if (d.bottom > top->surface.h)
+            d.bottom = top->surface.h;
+        if (d.right <= d.left || d.bottom <= d.top)
+            continue;
+        ween_paint_rect = d;
+        ween_surface_clip(&top->surface, d.left, d.top, d.right - d.left,
+                          d.bottom - d.top);
+        SendMessageA(top, WM_NCPAINT, 0, 0);
+        paint_tree(top);
+        box = painted ? rect_union(&box, &d) : d;
+        painted = 1;
+    }
     ween_painting = 0;
+    if (!painted)
+        return;
+    /* Put on the screen once, all of it: the pixels between the rectangles
+     * are the ones already there, so showing them again changes nothing, and
+     * a headless run writes one picture a pass as it always has. */
+    ween_surface_clip(&top->surface, box.left, box.top, box.right - box.left,
+                      box.bottom - box.top);
+    if (ween_active_backend)
+        ween_active_backend->present(top->backend_win, &top->surface, &box);
 }
 
 void ween_flush_paint(void)

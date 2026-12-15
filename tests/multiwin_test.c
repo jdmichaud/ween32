@@ -126,15 +126,15 @@ int main(void)
         memset(&ex, 0, sizeof(ex));
         ex.kind = WEEN_EV_EXPOSE;
         ex.win = a->backend_win;
-        a->dirty = 0;
-        b->dirty = 0;
+        a->ndamage = 0;
+        b->ndamage = 0;
         ween_mark_exposed(&ex);
-        CHECK(a->dirty && !b->dirty, "an expose marks the window it names");
+        CHECK(a->ndamage && !b->ndamage, "an expose marks the window it names");
 
         ex.win = b->backend_win;
-        a->dirty = 0;
+        a->ndamage = 0;
         ween_mark_exposed(&ex);
-        CHECK(b->dirty && !a->dirty, "and only that one");
+        CHECK(b->ndamage && !a->ndamage, "and only that one");
     }
 
     /* closing one leaves the other alive and still able to paint */
