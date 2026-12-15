@@ -538,10 +538,10 @@ BOOL DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state)
      * white lands a pixel in and the button reads as smaller than it is. */
     ween_classic_edge(dc->s, x, y, w, h, pushed ? EDGE_SUNKEN : EDGE_RAISED,
                       BF_RECT | BF_SOFT | BF_MIDDLE, NULL);
-    /* The three a caption wears are drawn as they are on the machine rather
+    /* The four a caption wears are drawn as they are on the machine rather
      * than through Marlett: the font's outlines at this size do not land on
      * the same pixels, and each of the three sits in its own place in the
-     * button — the minimise bar low, the box up, the cross between. */
+     * button — the minimise bar low, the boxes up, the cross between. */
     {
         static const unsigned short mini[] = { 0x3f, 0x3f };
         static const unsigned short maxi[] = { 0x1ff, 0x1ff, 0x101, 0x101,
@@ -553,6 +553,11 @@ BOOL DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state)
          * single pixel thick, two in and two down. Measured on one. */
         static const unsigned short small_cross[] = { 0x11, 0x0a, 0x04, 0x0a,
                                                       0x11 };
+        /* Two windows, the front one six by six with a thick top, the
+         * back one two right and three up: read off Excel's maximised
+         * caption on the reference machine. */
+        static const unsigned short restore[] = { 0xfc, 0xfc, 0x84, 0xbf, 0xbf,
+                                                  0xe1, 0x21, 0x21, 0x3f };
         /* The question mark a property sheet wears, read off the machine's:
          * six wide and nine tall, five in and two down in the button. */
         static const unsigned short help[] = { 0x1e, 0x33, 0x33, 0x18, 0x0c,
@@ -572,6 +577,9 @@ BOOL DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state)
             } else {
                 art = cross; aw = 8; ah = 7; ax = 4; ay = 3;
             }
+            break;
+        case DFCS_CAPTIONRESTORE:
+            art = restore; aw = 8; ah = 9; ax = 3; ay = 2;
             break;
         case DFCS_CAPTIONHELP:
             art = help; aw = 6; ah = 9; ax = 5; ay = 2;
