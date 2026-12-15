@@ -387,7 +387,7 @@ int MultiByteToWideChar(UINT page, DWORD flags, LPCSTR in, int in_len,
         if (page == CP_UTF8) {
             step = utf8_decode(p, left, &cp);
         } else {
-            cp = *p;
+            cp = ween_ansi_char(*p); /* the ANSI code page is 1252 */
             step = 1;
         }
         p += step;
@@ -459,8 +459,9 @@ int WideCharToMultiByte(UINT page, DWORD flags, LPCWSTR in, int in_len,
                 count = 4;
             }
         } else {
-            if (cp < 0x100) {
-                bytes[0] = (char)cp;
+            int b = cp < 0x10000 ? ween_ansi_byte((uint16_t)cp) : -1;
+            if (b >= 0) {
+                bytes[0] = (char)b;
             } else {
                 bytes[0] = default_char && *default_char ? *default_char : '?';
                 if (used_default)

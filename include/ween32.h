@@ -3302,6 +3302,7 @@ int TranslateAcceleratorA(HWND wnd, HACCEL table, LPMSG msg);
  */
 
 int LoadStringA(HINSTANCE inst, UINT id, LPSTR buf, int max);
+int LoadStringW(HINSTANCE inst, UINT id, LPWSTR buf, int max);
 HMENU LoadMenuA(HINSTANCE inst, LPCSTR name);
 HMENU LoadMenuIndirectA(const void *tmpl);
 HACCEL LoadAcceleratorsA(HINSTANCE inst, LPCSTR name);
@@ -3423,6 +3424,20 @@ BOOL DrawFrameControl(HDC dc, LPRECT rect, UINT type, UINT state);
 BOOL TextOutA(HDC dc, int x, int y, LPCSTR text, int len);
 int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format);
 BOOL GetTextExtentPoint32A(HDC dc, LPCSTR text, int len, SIZE *size);
+/* The same in UTF-16, which is what they do; the A forms read their bytes in
+ * code page 1252 and call these. */
+BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len);
+int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format);
+BOOL GetTextExtentPoint32W(HDC dc, LPCWSTR text, int len, SIZE *size);
+/* Text with a rectangle: ETO_OPAQUE fills it with the background colour
+ * first, ETO_CLIPPED cuts the text to it; dx, when given, holds the distance
+ * from each character to the next. */
+#define ETO_OPAQUE 0x0002
+#define ETO_CLIPPED 0x0004
+BOOL ExtTextOutA(HDC dc, int x, int y, UINT options, const RECT *rect,
+                 LPCSTR text, UINT len, const INT *dx);
+BOOL ExtTextOutW(HDC dc, int x, int y, UINT options, const RECT *rect,
+                 LPCWSTR text, UINT len, const INT *dx);
 COLORREF SetTextColor(HDC dc, COLORREF color);
 int SetBkMode(HDC dc, int mode);
 DWORD GetSysColor(int index);
@@ -3519,6 +3534,7 @@ typedef const char *LPCTSTR, *PCTSTR;
 #define DrawText DrawTextA
 #define TextOut TextOutA
 #define GetTextExtentPoint32 GetTextExtentPoint32A
+#define ExtTextOut ExtTextOutA
 #define CreateFont CreateFontA
 #define CreateFontIndirect CreateFontIndirectA
 #define GetTextMetrics GetTextMetricsA

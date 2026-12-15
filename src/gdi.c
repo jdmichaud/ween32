@@ -604,37 +604,164 @@ static const ween_strike *dc_font(HDC dc)
     return dc->font ? dc->font : ween_gui_font();
 }
 
-BOOL TextOutA(HDC dc, int x, int y, LPCSTR text, int len)
+/* Text arrives in UTF-16 through the W functions, which do the work; the A
+ * functions read their bytes in the ANSI code page (1252) and call them. */
+
+/* `len` bytes of ANSI text as UTF-16, in `buf` when it is big enough, else
+ * in memory the caller frees (`*owned`). */
+static WCHAR *ansi_to_wide(const char *text, int len, WCHAR *buf, int cap,
+                           WCHAR **owned)
+{
+    WCHAR *out = buf;
+    *owned = NULL;
+    if (len > cap) {
+        out = malloc(sizeof(WCHAR) * (size_t)len);
+        if (!out)
+            return NULL;
+        *owned = out;
+    }
+    for (int i = 0; i < len; i++)
+        out[i] = ween_ansi_char((unsigned char)text[i]);
+    return out;
+}
+
+static int wide_len(const WCHAR *s)
+{
+    int n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len)
 {
     const ween_strike *f = dc_font(dc);
     if (!dc || !text || !f)
         return FALSE;
     if (len < 0)
-        len = (int)strlen(text);
-    ween_strike_draw_styled(f, dc->s, dc->org_x + dc->vp_x + x,
-                            dc->org_y + dc->vp_y + y, text, len,
-                            cr_to_px(dc->text_color),
-                            dc->font_obj ? dc->font_obj->font_italic : 0,
-                            dc->font_obj ? dc->font_obj->font_underline : 0);
+        len = wide_len(text);
+    ween_strike_draw_styled_w(f, dc->s, dc->org_x + dc->vp_x + x,
+                              dc->org_y + dc->vp_y + y, text, len,
+                              cr_to_px(dc->text_color),
+                              dc->font_obj ? dc->font_obj->font_italic : 0,
+                              dc->font_obj ? dc->font_obj->font_underline : 0);
     return TRUE;
 }
 
-BOOL GetTextExtentPoint32A(HDC dc, LPCSTR text, int len, SIZE *size)
+BOOL TextOutA(HDC dc, int x, int y, LPCSTR text, int len)
+{
+    WCHAR buf[256], *owned, *w;
+    BOOL ok;
+    if (!text)
+        return FALSE;
+    if (len < 0)
+        len = (int)strlen(text);
+    w = ansi_to_wide(text, len, buf, 256, &owned);
+    if (!w)
+        return FALSE;
+    ok = TextOutW(dc, x, y, w, len);
+    free(owned);
+    return ok;
+}
+
+BOOL GetTextExtentPoint32W(HDC dc, LPCWSTR text, int len, SIZE *size)
 {
     const ween_strike *f = dc_font(dc);
     if (!dc || !text || !size || !f)
         return FALSE;
     if (len < 0)
-        len = (int)strlen(text);
-    size->cx = ween_strike_text_width(f, text, len);
+        len = wide_len(text);
+    size->cx = ween_strike_text_width_w(f, text, len);
     size->cy = f->cell_h ? f->cell_h : f->ascent - f->descent;
     return TRUE;
+}
+
+BOOL GetTextExtentPoint32A(HDC dc, LPCSTR text, int len, SIZE *size)
+{
+    WCHAR buf[256], *owned, *w;
+    BOOL ok;
+    if (!text)
+        return FALSE;
+    if (len < 0)
+        len = (int)strlen(text);
+    w = ansi_to_wide(text, len, buf, 256, &owned);
+    if (!w)
+        return FALSE;
+    ok = GetTextExtentPoint32W(dc, w, len, size);
+    free(owned);
+    return ok;
+}
+
+/* Text in a rectangle: filled first with the background colour when
+ * ETO_OPAQUE says so, and cut to it when ETO_CLIPPED does. `dx`, when given,
+ * is where each character's successor starts, one distance a character. */
+BOOL ExtTextOutW(HDC dc, int x, int y, UINT options, const RECT *rect,
+                 LPCWSTR text, UINT len, const INT *dx)
+{
+    const ween_strike *f = dc_font(dc);
+    RECT saved;
+    if (!dc || !f)
+        return FALSE;
+    if (rect && (options & ETO_OPAQUE)) {
+        HBRUSH b = CreateSolidBrush(dc->bk_color);
+        FillRect(dc, rect, b);
+        DeleteObject(b);
+    }
+    if (!text || !len)
+        return TRUE;
+    ween_surface_get_clip(dc->s, &saved);
+    if (rect && (options & ETO_CLIPPED)) {
+        int l = dc->org_x + dc->vp_x + rect->left;
+        int t = dc->org_y + dc->vp_y + rect->top;
+        int r = dc->org_x + dc->vp_x + rect->right;
+        int b = dc->org_y + dc->vp_y + rect->bottom;
+        if (l < saved.left)
+            l = saved.left;
+        if (t < saved.top)
+            t = saved.top;
+        if (r > saved.right)
+            r = saved.right;
+        if (b > saved.bottom)
+            b = saved.bottom;
+        if (r < l)
+            r = l;
+        if (b < t)
+            b = t;
+        ween_surface_clip(dc->s, l, t, r - l, b - t);
+    }
+    if (dx) {
+        int pen = x;
+        for (UINT i = 0; i < len; i++) {
+            TextOutW(dc, pen, y, text + i, 1);
+            pen += dx[i];
+        }
+    } else {
+        TextOutW(dc, x, y, text, (int)len);
+    }
+    ween_surface_clip(dc->s, saved.left, saved.top, saved.right - saved.left,
+                      saved.bottom - saved.top);
+    return TRUE;
+}
+
+BOOL ExtTextOutA(HDC dc, int x, int y, UINT options, const RECT *rect,
+                 LPCSTR text, UINT len, const INT *dx)
+{
+    WCHAR buf[256], *owned = NULL, *w = NULL;
+    BOOL ok;
+    if (text && len) {
+        w = ansi_to_wide(text, (int)len, buf, 256, &owned);
+        if (!w)
+            return FALSE;
+    }
+    ok = ExtTextOutW(dc, x, y, options, rect, w, text ? len : 0, dx);
+    free(owned);
+    return ok;
 }
 
 /* '&' marks the next character as the label's mnemonic: it is not drawn, and
  * the character after it is underlined. "&&" is a literal ampersand. Returns
  * the stripped length, and where the underline goes (-1 for nowhere). */
-static int strip_prefix(const char *text, int len, char *out, int cap,
+static int strip_prefix(const WCHAR *text, int len, WCHAR *out, int cap,
                         int *underline)
 {
     int n = 0;
@@ -656,48 +783,48 @@ static int strip_prefix(const char *text, int len, char *out, int cap,
     return n;
 }
 
-int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
+static const WCHAR g_dots[4] = { '.', '.', '.', 0 };
+
+int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
 {
     const ween_strike *f = dc_font(dc);
     if (!dc || !text || !rect || !f)
         return 0;
     if (len < 0)
-        len = (int)strlen(text);
+        len = wide_len(text);
 
-    char stripped[512];
+    WCHAR stripped[512];
     int underline = -1;
-    if (!(format & DT_NOPREFIX) && memchr(text, '&', (size_t)len)) {
-        len = strip_prefix(text, len, stripped, (int)sizeof(stripped),
-                           &underline);
-        text = stripped;
-        if (format & DT_HIDEPREFIX)
-            underline = -1; /* the '&' goes, the line under it never comes */
+    if (!(format & DT_NOPREFIX)) {
+        int amp = 0;
+        for (int i = 0; i < len && !amp; i++)
+            amp = text[i] == '&';
+        if (amp) {
+            len = strip_prefix(text, len, stripped, 512, &underline);
+            text = stripped;
+            if (format & DT_HIDEPREFIX)
+                underline = -1; /* the '&' goes, the line under it never comes */
+        }
     }
 
     /* Too wide for the rectangle, and told to cut it: as many characters as
      * fit with three dots after them, which is what a places bar does with
      * "My Network Places" and a status bar with a long path. */
-    char cut[512];
+    WCHAR cut[512];
     if ((format & DT_END_ELLIPSIS) && rect->right > rect->left &&
-        ween_strike_text_extent(f, text, len) > rect->right - rect->left) {
+        ween_strike_text_extent_w(f, text, len) > rect->right - rect->left) {
         int avail = rect->right - rect->left;
-        int dots = ween_strike_text_extent(f, "...", 3);
-        /* The loop below only ever counts down from here and stops at zero,
-         * so what it starts at is what bounds the copy: at most 508 after the
-         * clamp, and the four bytes of "..." after that land on 508..511,
-         * which is the last of cut. The `> 0` is not dead code but the lower
-         * bound written where it can be seen -- gcc at -O1 under -fsanitize=
-         * undefined loses track of len being positive and reads the copy as
-         * one of negative length. It proves it at -O0, -O1 and -O2 without
-         * the sanitizer, and at -O2 with it; only that one build says so. */
+        int dots = ween_strike_text_extent_w(f, g_dots, 3);
+        /* Counts down from len and stops at zero; the clamp keeps the copy
+         * and the three dots inside cut. */
         int take = len > 0 ? len : 0;
         while (take > 0 &&
-               ween_strike_text_extent(f, text, take) + dots > avail)
+               ween_strike_text_extent_w(f, text, take) + dots > avail)
             take--;
-        if (take > (int)sizeof(cut) - 4)
-            take = (int)sizeof(cut) - 4;
-        memcpy(cut, text, (size_t)take);
-        memcpy(cut + take, "...", 4);
+        if (take > 512 - 4)
+            take = 512 - 4;
+        memcpy(cut, text, sizeof(WCHAR) * (size_t)take);
+        memcpy(cut + take, g_dots, sizeof g_dots);
         text = cut;
         len = take + 3;
         if (underline >= len)
@@ -709,7 +836,7 @@ int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
      * shell's face is measured off its outline and comes out wider than it
      * draws — which would put a centred label a pixel to the left of where
      * the machine has it. */
-    int tw = ween_strike_text_width(f, text, len);
+    int tw = ween_strike_text_width_w(f, text, len);
     int th = f->cell_h ? f->cell_h : f->ascent - f->descent;
 
     /* More than the rectangle is wide, and told to break: each line is drawn
@@ -734,7 +861,7 @@ int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
                     last_space = i;
                     break;
                 }
-                if (ween_strike_text_extent(f, text + at, i - at + 1) > avail)
+                if (ween_strike_text_extent_w(f, text + at, i - at + 1) > avail)
                     break;
                 if (text[i] == ' ')
                     last_space = i;
@@ -745,7 +872,7 @@ int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
             one.top = rect->top + line * step;
             one.bottom = one.top + th;
             if (!(format & DT_CALCRECT))
-                DrawTextA(dc, text + at, take, &one,
+                DrawTextW(dc, text + at, take, &one,
                           (format & ~DT_WORDBREAK) | DT_SINGLELINE |
                               DT_NOPREFIX);
             at += take;
@@ -804,14 +931,15 @@ int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
                           c.bottom - c.top);
     }
 
-    ween_strike_draw(f, dc->s, dc->org_x + dc->vp_x + x, dc->org_y + dc->vp_y + y,
-                     text, len, cr_to_px(dc->text_color));
+    ween_strike_draw_w(f, dc->s, dc->org_x + dc->vp_x + x,
+                       dc->org_y + dc->vp_y + y, text, len,
+                       cr_to_px(dc->text_color));
     if (underline >= 0 && underline < len) {
         /* A one-pixel rule under the mnemonic character, on the row below the
          * baseline — which for the eleven-pixel faces is twelve down, where
          * both the reference capture and the machine put it. */
-        int x0 = ween_strike_pen(f, text, underline);
-        int x1 = ween_strike_pen(f, text, underline + 1);
+        int x0 = ween_strike_pen_w(f, text, underline);
+        int x1 = ween_strike_pen_w(f, text, underline + 1);
         ween_surface_hline(dc->s, dc->org_x + dc->vp_x + x + x0,
                            dc->org_y + dc->vp_y + y + f->ascent + 1, x1 - x0,
                            cr_to_px(dc->text_color));
@@ -819,6 +947,22 @@ int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
     ween_surface_clip(dc->s, saved.left, saved.top, saved.right - saved.left,
                       saved.bottom - saved.top);
     return th;
+}
+
+int DrawTextA(HDC dc, LPCSTR text, int len, LPRECT rect, UINT format)
+{
+    WCHAR buf[512], *owned, *w;
+    int h;
+    if (!text)
+        return 0;
+    if (len < 0)
+        len = (int)strlen(text);
+    w = ansi_to_wide(text, len, buf, 512, &owned);
+    if (!w)
+        return 0;
+    h = DrawTextW(dc, w, len, rect, format);
+    free(owned);
+    return h;
 }
 
 COLORREF SetTextColor(HDC dc, COLORREF color)

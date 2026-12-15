@@ -150,7 +150,7 @@ int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int p
  * for 0x80 to 0x9F, which hold the euro sign, curly quotes, dashes and the
  * like. The five codes 1252 leaves undefined stay themselves, as
  * MultiByteToWideChar leaves them, and draw the font's missing glyph. */
-static uint16_t ansi_char(unsigned char c)
+uint16_t ween_ansi_char(unsigned char c)
 {
     static const uint16_t high[32] = {
         0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
@@ -159,6 +159,17 @@ static uint16_t ansi_char(unsigned char c)
         0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
     };
     return c >= 0x80 && c < 0xA0 ? high[c - 0x80] : c;
+}
+
+/* The byte of a character in code page 1252, or -1 when it has none. */
+int ween_ansi_byte(uint16_t cp)
+{
+    if (cp < 0x80 || (cp >= 0xA0 && cp <= 0xFF))
+        return cp;
+    for (int c = 0x80; c < 0xA0; c++)
+        if (ween_ansi_char((unsigned char)c) == cp)
+            return c;
+    return -1;
 }
 
 static uint16_t glyph_index(const ween_strike *f, uint16_t cp)
@@ -227,49 +238,76 @@ static int blank_advance(void)
     return 3; /* space and unknown glyphs */
 }
 
-int ween_strike_char_advance(const ween_strike *f, unsigned char c)
+/* Every measure and every glyph is by character, a UTF-16 code unit (the
+ * fonts map the Basic Multilingual Plane only); the byte functions take
+ * their bytes in code page 1252 and go through the same code. */
+
+int ween_strike_cp_advance(const ween_strike *f, uint16_t cp)
 {
     ween_glyph g;
-    if (!glyph_bitmap(f, glyph_index(f, ansi_char(c)), &g))
+    if (!glyph_bitmap(f, glyph_index(f, cp), &g))
         return blank_advance();
     return g.adv + f->embolden;
 }
 
-/* The advance GDI would report for a character: the outline's, scaled to the
- * strike's ppem and rounded up. */
+int ween_strike_char_advance(const ween_strike *f, unsigned char c)
+{
+    return ween_strike_cp_advance(f, ween_ansi_char(c));
+}
+
 /* A character's advance in the font's own design units, before any rounding
- * to pixels. Measuring a whole string means summing these and rounding once;
- * rounding each one first is what made long strings drift wide. */
-uint32_t ween_strike_char_units(const ween_strike *f, unsigned char c)
+ * to pixels. */
+static uint32_t cp_units(const ween_strike *f, uint16_t cp)
 {
     uint16_t g;
     if (!f->hmtx || !f->upem || !f->nhmtx)
         return 0;
-    g = glyph_index(f, ansi_char(c));
+    g = glyph_index(f, cp);
     if (g >= f->nhmtx)
         g = (uint16_t)(f->nhmtx - 1);
     return rd16(f->ttf, f->hmtx + 4u * g);
 }
 
-int ween_strike_char_extent(const ween_strike *f, unsigned char c)
+uint32_t ween_strike_char_units(const ween_strike *f, unsigned char c)
+{
+    return cp_units(f, ween_ansi_char(c));
+}
+
+/* The advance GDI would report for a character: the device width of the
+ * size (hdmx) when the font has it, else the outline's, scaled to the
+ * strike's ppem and rounded up. */
+static int cp_extent(const ween_strike *f, uint16_t cp)
 {
     uint32_t units;
     if (f->bitmap_only || !f->hmtx || !f->upem || !f->nhmtx)
-        return ween_strike_char_advance(f, c);
+        return ween_strike_cp_advance(f, cp);
     if (f->hdmx) {
-        uint16_t g = glyph_index(f, ansi_char(c));
+        uint16_t g = glyph_index(f, cp);
         if (g < f->nhdmx)
             return f->ttf[f->hdmx + g];
     }
-    units = ween_strike_char_units(f, c);
+    units = cp_units(f, cp);
     return (int)((units * (uint32_t)f->ppem + f->upem - 1) / f->upem);
+}
+
+int ween_strike_char_extent(const ween_strike *f, unsigned char c)
+{
+    return cp_extent(f, ween_ansi_char(c));
 }
 
 int ween_strike_text_extent(const ween_strike *f, const char *s, int len)
 {
     int w = 0;
     for (int i = 0; i < len; i++)
-        w += ween_strike_char_extent(f, (unsigned char)s[i]);
+        w += cp_extent(f, ween_ansi_char((unsigned char)s[i]));
+    return w;
+}
+
+int ween_strike_text_extent_w(const ween_strike *f, const uint16_t *s, int len)
+{
+    int w = 0;
+    for (int i = 0; i < len; i++)
+        w += cp_extent(f, s[i]);
     return w;
 }
 
@@ -281,12 +319,20 @@ int ween_strike_text_width(const ween_strike *f, const char *s, int len)
     return w;
 }
 
+int ween_strike_text_width_w(const ween_strike *f, const uint16_t *s, int len)
+{
+    int w = 0;
+    for (int i = 0; i < len; i++)
+        w += ween_strike_cp_advance(f, s[i]);
+    return w;
+}
+
 static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
-                     int baseline, unsigned char c, ween_color color,
+                     int baseline, uint16_t cp, ween_color color,
                      int italic)
 {
     ween_glyph g;
-    if (!glyph_bitmap(f, glyph_index(f, ansi_char(c)), &g))
+    if (!glyph_bitmap(f, glyph_index(f, cp), &g))
         return blank_advance();
     int top = baseline - g.by;
     int left = pen_x + g.bx;
@@ -308,20 +354,44 @@ static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
     return g.adv + f->embolden;
 }
 
+/* A line of text is drawn a pixel at a time, so a line that is nowhere near
+ * what is being painted is worth refusing before the first glyph rather
+ * than clipping sixty of them away one pixel at a time. The height is the
+ * cell's; the width is not known without measuring, so only the row is
+ * tested. */
+static int off_clip(const ween_strike *f, const ween_surface *s, int x, int y)
+{
+    return y + f->cell_h + f->ascent <= s->clip_y || y >= s->clip_b ||
+           x >= s->clip_r;
+}
+
+void ween_strike_draw_styled_w(const ween_strike *f, ween_surface *s, int x,
+                               int y, const uint16_t *text, int len,
+                               ween_color color, int italic, int underline)
+{
+    int baseline = y + f->ascent;
+    int pen = x;
+    if (off_clip(f, s, x, y))
+        return;
+    for (int i = 0; i < len; i++)
+        pen += draw_char(f, s, pen, baseline, text[i], color, italic);
+    /* The rule runs the width of the text, on the row below the baseline —
+     * the same row a mnemonic's does. */
+    if (underline && pen > x)
+        ween_surface_hline(s, x, baseline + 1, pen - x, color);
+}
+
 void ween_strike_draw_styled(const ween_strike *f, ween_surface *s, int x,
                              int y, const char *text, int len,
                              ween_color color, int italic, int underline)
 {
     int baseline = y + f->ascent;
     int pen = x;
-    if (y + f->cell_h + f->ascent <= s->clip_y || y >= s->clip_b ||
-        x >= s->clip_r)
+    if (off_clip(f, s, x, y))
         return;
     for (int i = 0; i < len; i++)
-        pen += draw_char(f, s, pen, baseline, (unsigned char)text[i], color,
-                         italic);
-    /* The rule runs the width of the text, on the row below the baseline —
-     * the same row a mnemonic's does. */
+        pen += draw_char(f, s, pen, baseline,
+                         ween_ansi_char((unsigned char)text[i]), color, italic);
     if (underline && pen > x)
         ween_surface_hline(s, x, baseline + 1, pen - x, color);
 }
@@ -329,18 +399,21 @@ void ween_strike_draw_styled(const ween_strike *f, ween_surface *s, int x,
 void ween_strike_draw(const ween_strike *f, ween_surface *s, int x, int y,
                       const char *text, int len, ween_color color)
 {
-    int baseline = y + f->ascent;
-    int pen = x;
-    /* A line of text is drawn a pixel at a time, so a line that is nowhere
-     * near what is being painted is worth refusing before the first glyph
-     * rather than clipping sixty of them away one pixel at a time. The
-     * height is the cell's; the width is not known without measuring, so
-     * only the row is tested. */
-    if (y + f->cell_h + f->ascent <= s->clip_y || y >= s->clip_b ||
-        x >= s->clip_r)
-        return;
-    for (int i = 0; i < len; i++)
-        pen += draw_char(f, s, pen, baseline, (unsigned char)text[i], color, 0);
+    ween_strike_draw_styled(f, s, x, y, text, len, color, 0, 0);
+}
+
+void ween_strike_draw_w(const ween_strike *f, ween_surface *s, int x, int y,
+                        const uint16_t *text, int len, ween_color color)
+{
+    ween_strike_draw_styled_w(f, s, x, y, text, len, color, 0, 0);
+}
+
+int ween_strike_pen_w(const ween_strike *f, const uint16_t *text, int index)
+{
+    int pen = 0;
+    for (int i = 0; i < index; i++)
+        pen += ween_strike_cp_advance(f, text[i]);
+    return pen;
 }
 
 /* Where the caret sits before character `index`.

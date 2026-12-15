@@ -273,15 +273,15 @@ BOOL FreeResource(HGLOBAL data)
 
 /* ---- what the words in a .res are made of -------------------------------- */
 
-/* UTF-16 to the bytes the A-API talks in. What a resource script holds is
- * text a person typed; anything past Latin-1 has no ANSI spelling, and a
- * question mark is what WideCharToMultiByte puts there. */
+/* UTF-16 to the bytes the A-API talks in, code page 1252. What a resource
+ * script holds is text a person typed; anything 1252 cannot spell becomes a
+ * question mark, as WideCharToMultiByte makes it. */
 static void wide_to_ansi(const unsigned char *w, int chars, char *out, int max)
 {
     int n = 0;
     for (int i = 0; i < chars && n + 1 < max; i++) {
-        unsigned c = rd16(w + i * 2);
-        out[n++] = (char)(c < 0x100 ? c : '?');
+        int b = ween_ansi_byte((uint16_t)rd16(w + i * 2));
+        out[n++] = (char)(b >= 0 ? b : '?');
     }
     if (max > 0)
         out[n] = 0;
@@ -327,6 +327,47 @@ int LoadStringA(HINSTANCE inst, UINT id, LPSTR buf, int max)
                 return 0;
             wide_to_ansi(p, (int)chars, buf, max);
             return (int)strlen(buf);
+        }
+        p += chars * 2;
+    }
+    return 0;
+}
+
+/* The same string as it is stored, in UTF-16. With max 0, buf receives a
+ * pointer to the string inside the resources, which is not terminated, and
+ * the answer is its length. */
+int LoadStringW(HINSTANCE inst, UINT id, LPWSTR buf, int max)
+{
+    unsigned size = 0;
+    const unsigned char *p, *end;
+    (void)inst;
+    if (!buf)
+        return 0;
+    if (max > 0)
+        buf[0] = 0;
+    p = res_find(WEEN_RT_STRING, (int)(id / 16) + 1, &size);
+    if (!p)
+        return 0;
+    end = p + size;
+    for (unsigned i = 0; i < 16; i++) {
+        unsigned chars;
+        if (p + 2 > end)
+            return 0;
+        chars = rd16(p);
+        p += 2;
+        if (i == (id % 16)) {
+            if (p + chars * 2 > end)
+                return 0;
+            if (max == 0) {
+                *(const unsigned char **)(void *)buf = p;
+                return (int)chars;
+            }
+            if ((int)chars > max - 1)
+                chars = (unsigned)(max - 1);
+            for (unsigned k = 0; k < chars; k++)
+                buf[k] = (WCHAR)rd16(p + 2 * k);
+            buf[chars] = 0;
+            return (int)chars;
         }
         p += chars * 2;
     }

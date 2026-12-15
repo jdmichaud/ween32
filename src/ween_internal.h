@@ -211,6 +211,19 @@ int ween_strike_char_advance(const ween_strike *f, unsigned char c);
 int ween_strike_char_extent(const ween_strike *f, unsigned char c);
 uint32_t ween_strike_char_units(const ween_strike *f, unsigned char c);
 int ween_strike_text_extent(const ween_strike *f, const char *s, int len);
+/* The same on UTF-16 text, one code unit a character; the byte forms read
+ * their bytes in code page 1252 (ween_ansi_char). */
+uint16_t ween_ansi_char(unsigned char c);
+int ween_ansi_byte(uint16_t cp); /* -1: not in code page 1252 */
+int ween_strike_cp_advance(const ween_strike *f, uint16_t cp);
+int ween_strike_text_extent_w(const ween_strike *f, const uint16_t *s, int len);
+int ween_strike_text_width_w(const ween_strike *f, const uint16_t *s, int len);
+void ween_strike_draw_w(const ween_strike *f, ween_surface *s, int x, int y,
+                        const uint16_t *text, int len, ween_color color);
+void ween_strike_draw_styled_w(const ween_strike *f, ween_surface *s, int x,
+                               int y, const uint16_t *text, int len,
+                               ween_color color, int italic, int underline);
+int ween_strike_pen_w(const ween_strike *f, const uint16_t *text, int index);
 /* y is the top of the text cell (TA_TOP); baseline = y + ascent. */
 void ween_strike_draw(const ween_strike *f, ween_surface *s, int x, int y,
                       const char *text, int len, ween_color color);
