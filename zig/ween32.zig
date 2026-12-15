@@ -464,6 +464,16 @@ pub extern fn InvalidateRect(wnd: HWND, rect: ?*const RECT, erase: BOOL) callcon
 pub extern fn UpdateWindow(wnd: HWND) callconv(.c) BOOL;
 pub extern fn GetDlgItem(dlg: HWND, id: c_int) callconv(.c) ?HWND;
 pub extern fn GetDlgCtrlID(wnd: HWND) callconv(.c) c_int;
+/// A window related to `wnd`: GW_CHILD its first child, GW_HWNDNEXT the
+/// sibling after it, in the order of the z-order.
+pub extern fn GetWindow(wnd: HWND, cmd: UINT) callconv(.c) ?HWND;
+pub const GW_HWNDFIRST: UINT = 0;
+pub const GW_HWNDLAST: UINT = 1;
+pub const GW_HWNDNEXT: UINT = 2;
+pub const GW_HWNDPREV: UINT = 3;
+pub const GW_OWNER: UINT = 4;
+pub const GW_CHILD: UINT = 5;
+pub extern fn GetActiveWindow() callconv(.c) ?HWND;
 pub extern fn GetDlgItemTextA(dlg: HWND, id: c_int, out: LPSTR, max: c_int) callconv(.c) UINT;
 pub extern fn SetDlgItemTextA(dlg: HWND, id: c_int, text: LPCSTR) callconv(.c) BOOL;
 pub extern fn SetFocus(wnd: ?HWND) callconv(.c) ?HWND;
