@@ -513,6 +513,8 @@ struct ween_wnd {
     DWORD style;
     DWORD ex_style;
     LONG_PTR userdata;      /* GWLP_USERDATA: a program's own, hung off a window */
+    int caret_hidden;       /* HideCaret calls not yet undone by ShowCaret:
+                             * while above zero the window draws no caret */
     LRESULT dlg_msgresult;  /* DWLP_MSGRESULT: what a dialog's last message
                              * answered, since its procedure returns only
                              * whether it dealt with it */

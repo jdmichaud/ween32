@@ -74,6 +74,7 @@ int main(void)
 {
     setenv("WEEN32_HEADLESS", "1", 1);
     setenv("WEEN32_DPI", "96", 1);
+    ween_active_backend = ween_backend_headless();
 
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
@@ -646,6 +647,39 @@ int main(void)
                         "EM_POSFROMCHAR placed, with its line");
         }
         DestroyWindow(host3);
+    }
+
+    /* ---- the caret hidden and shown ---- */
+    {
+        HWND box = CreateWindowExA(0, "weenedit", "caret",
+                                   WS_POPUP | WS_VISIBLE, 0, 0, 200, 100,
+                                   NULL, NULL, NULL, NULL);
+        HWND line = CreateWindowExA(0, "EDIT", "ab", WS_CHILD | WS_VISIBLE,
+                                    10, 10, 100, 20, box,
+                                    (HMENU)(UINT_PTR)11, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)line);
+        int counts[3];
+        SetFocus(line);
+        SendMessageA(line, EM_SETSEL, 2, 2);
+        for (int pass = 0; pass < 3; pass++) {
+            int ox, oy, n = 0;
+            if (pass == 1)
+                CHECK(HideCaret(line), "HideCaret answers TRUE");
+            if (pass == 2) {
+                CHECK(ShowCaret(line), "ShowCaret answers TRUE");
+                CHECK(!ShowCaret(line), "but not once more than it was hidden");
+            }
+            InvalidateRect(line, NULL, TRUE);
+            UpdateWindow(line);
+            ween_client_origin(line, &ox, &oy);
+            for (int y = oy; y < oy + 20; y++)
+                for (int x = ox; x < ox + 100; x++)
+                    n += (top->surface.px[y * top->surface.w + x] & 0xFFFFFF) == 0;
+            counts[pass] = n;
+        }
+        CHECK(counts[1] < counts[0], "a hidden caret is not drawn");
+        CHECK(counts[2] == counts[0], "shown again, it is drawn as before");
+        DestroyWindow(box);
     }
 
     if (g_failures) {

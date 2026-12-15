@@ -1463,6 +1463,32 @@ HWND ween_tab_next(HWND dlg, HWND cur, int forward)
     return stop[(at + (forward ? 1 : n - 1)) % n];
 }
 
+/* **HideCaret and ShowCaret.** The caret a window draws (an edit's) goes
+ * away for as many ShowCaret calls as there were HideCaret ones, as in
+ * win32; a program hides it while it draws over it, and a test shows the
+ * phase of the blink a capture caught. */
+BOOL HideCaret(HWND wnd)
+{
+    if (!wnd)
+        wnd = ween_focus_get();
+    if (!wnd)
+        return FALSE;
+    wnd->caret_hidden++;
+    InvalidateRect(wnd, NULL, FALSE);
+    return TRUE;
+}
+
+BOOL ShowCaret(HWND wnd)
+{
+    if (!wnd)
+        wnd = ween_focus_get();
+    if (!wnd || wnd->caret_hidden <= 0)
+        return FALSE;
+    wnd->caret_hidden--;
+    InvalidateRect(wnd, NULL, FALSE);
+    return TRUE;
+}
+
 /* The character a label marks with '&', lowercased, or 0 if it marks none. */
 static char mnemonic_of(const struct ween_wnd *w)
 {

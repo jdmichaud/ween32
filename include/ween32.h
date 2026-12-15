@@ -2844,6 +2844,10 @@ UINT GetDlgItemTextA(HWND dlg, int id, LPSTR out, int max);
 BOOL SetDlgItemTextA(HWND dlg, int id, LPCSTR text);
 int GetDlgCtrlID(HWND wnd);
 HWND SetFocus(HWND wnd);
+/* The caret of a window (an edit's) hidden for each call until as many
+ * ShowCaret calls undo it; a null window means the one with the focus. */
+BOOL HideCaret(HWND wnd);
+BOOL ShowCaret(HWND wnd);
 HWND GetFocus(void);
 
 /* A window's style, read and written after it was made — which is how a list

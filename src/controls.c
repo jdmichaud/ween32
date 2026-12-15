@@ -1208,7 +1208,7 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
      * it is on rather than always the first */
     if (f && ween_focus_get() == wnd && !(wnd->style & WS_DISABLED)) {
         ween_edit *e = edit_state(wnd);
-        if (e && e->caret_on) {
+        if (e && e->caret_on && wnd->caret_hidden <= 0) {
             int row = multi ? ween_text_line_from_char(wnd->text, e->caret) : 0;
             int start = multi ? ween_text_line_start(wnd->text, row) : 0;
             int cx = tx + ween_strike_pen(f, wnd->text + start,
