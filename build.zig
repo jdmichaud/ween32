@@ -172,7 +172,7 @@ pub const ResourceOptions = struct {
 pub fn addResources(b: *std.Build, ween32: *std.Build.Dependency,
                     exe: *std.Build.Step.Compile, opts: ResourceOptions) void {
     if (exe.rootModuleTarget().os.tag == .windows) {
-        exe.root_module.addWin32ResourceFile(.{ .file = opts.file });
+        exe.root_module.addWin32ResourceFile(.{ .file = opts.file, .include_paths = opts.include_dirs });
         return;
     }
     const rc = b.addSystemCommand(&.{ b.graph.zig_exe, "rc", "/fo" });

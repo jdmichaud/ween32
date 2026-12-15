@@ -572,6 +572,11 @@ pub extern fn LoadImageA(inst: HINSTANCE, name: LPCSTR, kind: UINT, cx: c_int, c
 /// rather than a wrong answer -- which is the right way round.
 pub extern fn LoadMenuA(instance: HINSTANCE, name: LPCSTR) callconv(.c) HMENU;
 pub extern fn LoadAcceleratorsA(instance: HINSTANCE, name: LPCSTR) callconv(.c) HACCEL;
+/// The string `id` of the program's STRINGTABLE, cut to `max` - 1 bytes and
+/// ended by a zero; its length, 0 when there is none.
+pub extern fn LoadStringA(inst: HINSTANCE, id: UINT, buf: LPSTR, max: c_int) callconv(.c) c_int;
+/// A modeless dialog of the program's resources: the window.
+pub extern fn CreateDialogParamA(inst: HINSTANCE, name: LPCSTR, owner: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) ?HWND;
 pub extern fn MessageBoxA(owner: ?HWND, text: LPCSTR, caption: LPCSTR, kind: UINT) callconv(.c) c_int;
 
 pub extern fn GetMessageA(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT) callconv(.c) BOOL;
