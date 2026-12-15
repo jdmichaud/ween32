@@ -145,6 +145,22 @@ int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int p
     return 1;
 }
 
+/* The character a byte of an ANSI string stands for. The A functions take
+ * text in the ANSI code page, which on this Windows is 1252: Latin-1, but
+ * for 0x80 to 0x9F, which hold the euro sign, curly quotes, dashes and the
+ * like. The five codes 1252 leaves undefined stay themselves, as
+ * MultiByteToWideChar leaves them, and draw the font's missing glyph. */
+static uint16_t ansi_char(unsigned char c)
+{
+    static const uint16_t high[32] = {
+        0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+        0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+        0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+        0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+    };
+    return c >= 0x80 && c < 0xA0 ? high[c - 0x80] : c;
+}
+
 static uint16_t glyph_index(const ween_strike *f, uint16_t cp)
 {
     const unsigned char *ttf = f->ttf;
@@ -214,7 +230,7 @@ static int blank_advance(void)
 int ween_strike_char_advance(const ween_strike *f, unsigned char c)
 {
     ween_glyph g;
-    if (!glyph_bitmap(f, glyph_index(f, c), &g))
+    if (!glyph_bitmap(f, glyph_index(f, ansi_char(c)), &g))
         return blank_advance();
     return g.adv + f->embolden;
 }
@@ -229,7 +245,7 @@ uint32_t ween_strike_char_units(const ween_strike *f, unsigned char c)
     uint16_t g;
     if (!f->hmtx || !f->upem || !f->nhmtx)
         return 0;
-    g = glyph_index(f, c);
+    g = glyph_index(f, ansi_char(c));
     if (g >= f->nhmtx)
         g = (uint16_t)(f->nhmtx - 1);
     return rd16(f->ttf, f->hmtx + 4u * g);
@@ -241,7 +257,7 @@ int ween_strike_char_extent(const ween_strike *f, unsigned char c)
     if (f->bitmap_only || !f->hmtx || !f->upem || !f->nhmtx)
         return ween_strike_char_advance(f, c);
     if (f->hdmx) {
-        uint16_t g = glyph_index(f, c);
+        uint16_t g = glyph_index(f, ansi_char(c));
         if (g < f->nhdmx)
             return f->ttf[f->hdmx + g];
     }
@@ -270,7 +286,7 @@ static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
                      int italic)
 {
     ween_glyph g;
-    if (!glyph_bitmap(f, glyph_index(f, c), &g))
+    if (!glyph_bitmap(f, glyph_index(f, ansi_char(c)), &g))
         return blank_advance();
     int top = baseline - g.by;
     int left = pen_x + g.bx;

@@ -143,11 +143,6 @@ int main(void)
         CHECK(calls == 1, "and it is not called again");
     }
 
-    if (g_failures) {
-        printf("%d failure(s)\n", g_failures);
-        return 1;
-    }
-    printf("font_test: all passed\n");
     /* ---- a bigger size never draws smaller -------------------------------
      *
      * Reported: *"The size are just incorrect. Try to set a text to all the
@@ -210,5 +205,28 @@ int main(void)
             printf("     first size that went backwards: %dpt\n", worst);
     }
 
+    /* An ANSI string is in code page 1252: 0x80 is the euro sign, 0x93 and
+     * 0x94 curly quotes, 0x96 an en dash -- characters Tahoma has -- while
+     * 0x81, which 1252 leaves undefined, is the font's missing glyph. Read as
+     * Latin-1 they were all control characters, all the missing glyph. */
+    {
+        const ween_strike *f = ween_font_create("Tahoma", -11, 400);
+        int box = ween_strike_text_width(f, "\x81", 1);
+        CHECK(ween_strike_text_width(f, "\x81", 1) == ween_strike_text_width(f, "\x9d", 1),
+              "the undefined codes of 1252 draw the same missing glyph");
+        CHECK(ween_strike_text_width(f, "\x80", 1) != box ||
+                  ween_strike_text_width(f, "\x93", 1) != box ||
+                  ween_strike_text_width(f, "\x96", 1) != box,
+              "0x80, 0x93 and 0x96 are characters of 1252, not the missing glyph");
+        CHECK(ween_strike_text_width(f, "\x96", 1) == ween_strike_text_width(f, "\x96", 1) &&
+                  ween_strike_text_width(f, "\x97", 1) > ween_strike_text_width(f, "\x96", 1),
+              "the em dash (0x97) is wider than the en dash (0x96)");
+    }
+
+    if (g_failures) {
+        printf("%d failure(s)\n", g_failures);
+        return 1;
+    }
+    printf("font_test: all passed\n");
     return 0;
 }
