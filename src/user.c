@@ -4680,10 +4680,14 @@ static LRESULT button_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             dis.CtlType = ODT_BUTTON;
             dis.CtlID = (UINT)wnd->id;
             dis.itemAction = ODA_DRAWENTIRE;
-            dis.itemState = wnd->pressed ? ODS_SELECTED : 0;
+            /* the state as Windows reports it: pressed, disabled, and
+             * focused; and the whole button, whatever part is repainted */
+            dis.itemState = (wnd->pressed ? ODS_SELECTED : 0) |
+                            ((wnd->style & WS_DISABLED) ? ODS_DISABLED : 0) |
+                            (GetFocus() == wnd ? ODS_FOCUS : 0);
             dis.hwndItem = wnd;
             dis.hDC = dc;
-            dis.rcItem = ps.rcPaint;
+            GetClientRect(wnd, &dis.rcItem);
             if (wnd->parent)
                 SendMessageA(wnd->parent, WM_DRAWITEM, (WPARAM)wnd->id,
                              (LPARAM)&dis);

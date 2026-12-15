@@ -1622,6 +1622,7 @@ pub const ODT_BUTTON = 4;
 pub const ODA_DRAWENTIRE = 0x0001;
 pub const ODA_SELECT = 0x0002;
 pub const ODS_SELECTED = 0x0001;
+pub const ODS_DISABLED = 0x0004;
 pub const ODS_FOCUS = 0x0010;
 pub const ODT_LISTBOX = 2;
 pub const HTNOWHERE = 0;

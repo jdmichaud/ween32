@@ -22,13 +22,21 @@ static int g_failures = 0;
         }                                                                      \
     } while (0)
 
-enum { ID_LIST = 100 };
+enum { ID_LIST = 100, ID_BUTTON };
 
 static int g_drawn, g_selected_drawn, g_bad_type;
 static RECT g_second;
+static RECT g_button;
+static UINT g_button_state;
 
 static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (msg == WM_DRAWITEM && wp == ID_BUTTON) {
+        const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
+        g_button = di->rcItem;
+        g_button_state = di->itemState;
+        return TRUE;
+    }
     if (msg == WM_DRAWITEM) {
         const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
         if (di->CtlType != ODT_LISTBOX || di->CtlID != ID_LIST)
@@ -78,6 +86,27 @@ int main(void)
           "a row is as high as LB_SETITEMHEIGHT and as wide as the box");
     CHECK(SendMessageA(list, LB_GETITEMHEIGHT, 0, 0) == 16,
           "the height asked for is the height kept");
+
+    /* a button the parent draws: the whole of it, and its state */
+    HWND button = CreateWindowExA(0, "BUTTON", "", WS_CHILD | WS_VISIBLE |
+                                  BS_OWNERDRAW | WS_DISABLED, 140, 10, 24, 23,
+                                  host, (HMENU)(UINT_PTR)ID_BUTTON, NULL, NULL);
+    {
+        RECT part = { 0, 0, 5, 5 };
+        InvalidateRect(button, &part, TRUE);
+        UpdateWindow(button);
+    }
+    CHECK(g_button.left == 0 && g_button.top == 0 && g_button.right == 24 &&
+              g_button.bottom == 23,
+          "an owner-drawn button is handed all of itself, not the part repainted");
+    CHECK(g_button_state & ODS_DISABLED, "and told it is disabled");
+    EnableWindow(button, TRUE);
+    SetFocus(button);
+    UpdateWindow(button);
+    InvalidateRect(button, NULL, TRUE);
+    UpdateWindow(button);
+    CHECK(!(g_button_state & ODS_DISABLED) && (g_button_state & ODS_FOCUS),
+          "and that it has the focus");
 
     DestroyWindow(host);
     return g_failures ? 1 : 0;
