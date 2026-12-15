@@ -176,6 +176,44 @@ static void test_focus_rect_clipped(void)
     DestroyWindow(dlg);
 }
 
+/* A page of a dialog with tabs: a DS_CONTROL child dialog sits in its
+ * parent's client area, and Tab walks from the parent's controls into it. */
+static void test_child_dialog(void)
+{
+    static const dlg_item outer[] = {
+        { WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 10, 60, 50, 14,
+          ID_OK, ATOM_BUTTON, "OK", NULL, 0 },
+    };
+    static const dlg_item inner[] = {
+        { WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 4, 4, 50, 14,
+          ID_CANCEL, ATOM_BUTTON, "Inner", NULL, 0 },
+    };
+    static unsigned char top_tmpl[1024], page_tmpl[1024];
+    build_dialog_template(top_tmpl, sizeof(top_tmpl),
+                          WS_POPUP | WS_CAPTION | WS_VISIBLE, 140, 80, "Tabs",
+                          outer, 1);
+    build_dialog_template(page_tmpl, sizeof(page_tmpl),
+                          WS_CHILD | WS_VISIBLE | DS_CONTROL, 100, 40, "",
+                          inner, 1);
+    HWND dlg = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)top_tmpl,
+                                          NULL, NULL, 0);
+    HWND page = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)page_tmpl,
+                                           dlg, NULL, 0);
+    RECT r;
+    GetWindowRect(page, &r);
+    {
+        POINT origin = { 0, 0 };
+        ClientToScreen(dlg, &origin);
+        CHECK(r.left == origin.x && r.top == origin.y,
+              "a child dialog at 0,0 is at its parent's client origin");
+    }
+    HWND ok = GetDlgItem(dlg, ID_OK), inner_button = GetDlgItem(page, ID_CANCEL);
+    SetFocus(ok);
+    CHECK(ween_tab_next(dlg, ok, 1) == inner_button,
+          "Tab walks from the dialog into its DS_CONTROL page");
+    DestroyWindow(dlg);
+}
+
 static void test_field_focus(void)
 {
     static const dlg_item items[] = {
@@ -483,6 +521,7 @@ int main(void)
     CHECK(g_ok_clicks == 2, "clicking OK routed a second WM_COMMAND");
     test_field_focus();
     test_focus_rect_clipped();
+    test_child_dialog();
     test_focus_comes_back();
     (void)g_enter_clicks;
 

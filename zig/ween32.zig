@@ -1570,6 +1570,7 @@ pub const DS_SETFONT = 0x40;
 pub const DS_MODALFRAME = 0x80;
 pub const DS_CENTER = 0x0800;
 pub const DS_CONTEXTHELP = 0x2000;
+pub const DS_CONTROL = 0x0400;
 pub const IDOK = 1;
 pub const IDCANCEL = 2;
 pub const BS_PUSHBUTTON = 0x00000000;

@@ -329,7 +329,9 @@ HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
      * dialog whose template says 0,0 — which is most of them — lands in the
      * corner of the display instead of over the window that opened it. */
     int px = MX(dx), py = MY(dy);
-    if (parent && !(style & DS_ABSALIGN)) {
+    /* A child dialog -- a page of a dialog with tabs -- is placed in its
+     * parent's client area like any child window. */
+    if (parent && !(style & DS_ABSALIGN) && !(style & WS_CHILD)) {
         RECT owner_rect;
         int cox, coy;
         GetWindowRect(ween_top_level(parent), &owner_rect);
@@ -342,6 +344,10 @@ HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
      * bit is on the dialog, the extended one is what the caption reads, and
      * it goes on top of whatever extended style the template carries. */
     DWORD dex = ex_style | ((style & DS_CONTEXTHELP) ? WS_EX_CONTEXTHELP : 0);
+    /* DS_CONTROL makes it a control of the dialog it sits in: Tab walks
+     * into it, as into any WS_EX_CONTROLPARENT window. */
+    if (style & DS_CONTROL)
+        dex |= WS_EX_CONTROLPARENT;
     HWND dlg = CreateWindowExA(dex, "#32770", title, style, px, py, win_w,
                                win_h, parent, NULL, inst, NULL);
     if (!dlg)

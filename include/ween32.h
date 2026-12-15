@@ -1460,6 +1460,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define DS_3DLOOK 0x0004L
 #define DS_SETFONT 0x40L
 #define DS_MODALFRAME 0x80L
+#define DS_CONTROL 0x0400L
 #define DS_CENTER 0x0800L
 #define DS_CONTEXTHELP 0x2000L
 
