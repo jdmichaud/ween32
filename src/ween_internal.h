@@ -414,7 +414,16 @@ typedef struct ween_cursor {
     int w, h, xhot, yhot;
     unsigned *argb;
     void *backend;
+    int shared; /* LoadCursor's: handed out again, never destroyed */
 } ween_cursor;
+
+/* A cursor out of one RT_CURSOR resource's image -- a BITMAPINFOHEADER with
+ * the colours and the mask under it, as an icon's is -- and its hot spot. */
+HCURSOR ween_cursor_from_bits(const unsigned char *bits, size_t len, int xhot,
+                              int yhot);
+/* The cursor a program's own resources call `name`, made once and handed out
+ * again on every later call, or NULL when there is none. */
+HCURSOR ween_cursor_resource(LPCSTR name);
 
 #define WEEN_CURSOR_MAGIC 0x63757273u /* "curs" */
 

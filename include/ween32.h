@@ -238,6 +238,7 @@ typedef struct tagCREATESTRUCTA {
 #define GetGValue(c) ((BYTE)((c) >> 8))
 #define GetBValue(c) ((BYTE)((c) >> 16))
 #define MAKEINTRESOURCEA(i) ((LPCSTR)(UINT_PTR)((WORD)(i)))
+#define MAKEINTRESOURCEW(i) ((LPCWSTR)(UINT_PTR)((WORD)(i)))
 #define CW_USEDEFAULT ((int)0x80000000)
 
 /* ---- window messages (Windows SDK values) ------------------------------ */
@@ -3295,6 +3296,44 @@ HMENU LoadMenuA(HINSTANCE inst, LPCSTR name);
 HMENU LoadMenuIndirectA(const void *tmpl);
 HACCEL LoadAcceleratorsA(HINSTANCE inst, LPCSTR name);
 HICON LoadIconA(HINSTANCE inst, LPCSTR name);
+
+/* Any resource at all, of a type the program makes up (`GRIDDATA`, compared
+ * without regard to case, or "#300" for the number) or RT_RCDATA: found,
+ * then its bytes read in place. Nothing is copied, so LockResource is the
+ * handle LoadResource gave and FreeResource has nothing to do. */
+typedef HINSTANCE HMODULE;
+typedef void *HRSRC;
+#define RT_CURSOR MAKEINTRESOURCEA(1)
+#define RT_BITMAP MAKEINTRESOURCEA(2)
+#define RT_ICON MAKEINTRESOURCEA(3)
+#define RT_MENU MAKEINTRESOURCEA(4)
+#define RT_DIALOG MAKEINTRESOURCEA(5)
+#define RT_STRING MAKEINTRESOURCEA(6)
+#define RT_ACCELERATOR MAKEINTRESOURCEA(9)
+#define RT_RCDATA MAKEINTRESOURCEA(10)
+#define RT_GROUP_CURSOR MAKEINTRESOURCEA(12)
+#define RT_GROUP_ICON MAKEINTRESOURCEA(14)
+HRSRC FindResourceA(HMODULE module, LPCSTR name, LPCSTR type);
+HRSRC FindResourceW(HMODULE module, LPCWSTR name, LPCWSTR type);
+HGLOBAL LoadResource(HMODULE module, HRSRC res);
+LPVOID LockResource(HGLOBAL data);
+DWORD SizeofResource(HMODULE module, HRSRC res);
+BOOL FreeResource(HGLOBAL data);
+
+/* What GetIconInfo fills in: the hot spot, and two bitmaps of the picture
+ * made for the caller, who deletes them. A cursor's hot spot is where it
+ * points; an icon's is its middle. The mask is white where the picture is
+ * not drawn and black where it is, and the colour bitmap is always given:
+ * the double-height monochrome form Windows uses for a black and white
+ * cursor is not made. */
+typedef struct _ICONINFO {
+    BOOL fIcon;
+    DWORD xHotspot;
+    DWORD yHotspot;
+    HBITMAP hbmMask;
+    HBITMAP hbmColor;
+} ICONINFO, *PICONINFO;
+BOOL GetIconInfo(HICON icon, PICONINFO info);
 INT_PTR DialogBoxParamA(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc,
                         LPARAM param);
 HWND CreateDialogParamA(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc,

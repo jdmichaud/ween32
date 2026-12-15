@@ -35,7 +35,8 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/font_test \
         tests/monkey_test \
         tests/richedit_test tests/richdrag_test tests/caption_test \
-        tests/damage_test tests/capture_test tests/peek_test tests/main_test
+        tests/damage_test tests/capture_test tests/peek_test tests/main_test \
+        tests/resdata_test
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -98,6 +99,9 @@ tests/propsheet_test: tests/propsheet_test.c libween32.a
 
 tests/comdlg_test: tests/comdlg_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/comdlg_test.c libween32.a $(LIBS)
+
+tests/resdata_test: tests/resdata_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/resdata_test.c libween32.a $(LIBS)
 
 tests/resource_test: tests/resource_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/resource_test.c libween32.a $(LIBS)

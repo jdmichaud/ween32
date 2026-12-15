@@ -24,6 +24,8 @@
 
 #include "ween_internal.h"
 
+#include <stdint.h>
+
 /* What the build embedded, if anything: defined weakly and empty in
  * resource_none.c, and replaced by the real thing when a program links a
  * compiled .res. */
@@ -44,7 +46,8 @@ extern const unsigned int ween_app_resource_len;
 /* Every entry is: two sizes, a type, a name, five more words of housekeeping,
  * then the data -- and each entry starts on a four-byte boundary. Type and
  * name are either 0xFFFF followed by a number, or a zero-terminated UTF-16
- * string; nothing here is named, so a named one is stepped over. */
+ * string, which is how a script that names a resource -- or gives it a type
+ * of its own, `GRIDDATA` say -- stores that name. */
 typedef struct {
     const unsigned char *p; /* where the next entry starts */
     const unsigned char *end;
@@ -60,32 +63,101 @@ static unsigned rd32(const unsigned char *p)
     return rd16(p) | (rd16(p + 2) << 16);
 }
 
-/* A type or a name: its number, or -1 when it is a string. */
-static int res_ident(const unsigned char **p, const unsigned char *end)
+/* What a caller asks for, as a type or as a name: a number, or a string in
+ * either of the two encodings the A and W calls take. */
+typedef struct {
+    int num;                  /* >= 0: the number */
+    const char *a;            /* or the name in bytes */
+    const WCHAR *w;           /* or in UTF-16 */
+} res_key;
+
+static res_key key_num(int num)
 {
-    if (*p + 2 > end)
-        return -1;
-    if (rd16(*p) == 0xFFFF) {
-        if (*p + 4 > end)
-            return -1;
-        int v = (int)rd16(*p + 2);
-        *p += 4;
-        return v;
-    }
-    while (*p + 2 <= end && rd16(*p) != 0)
-        *p += 2;
-    *p += 2;
-    return -1;
+    res_key k = { num, NULL, NULL };
+    return k;
 }
 
-/* The data of the first entry of this type and number, or NULL.
+/* MAKEINTRESOURCE smuggles a number in a pointer whose high bits are clear;
+ * anything else is a string, and a string "#123" means the number 123 --
+ * FindResource's rule, so that a name read from somewhere can still say a
+ * number. */
+static res_key key_a(LPCSTR name)
+{
+    res_key k = { -1, NULL, NULL };
+    if (((uintptr_t)name >> 16) == 0) {
+        k.num = (int)(uintptr_t)name;
+    } else if (name[0] == '#') {
+        k.num = atoi(name + 1);
+    } else {
+        k.a = name;
+    }
+    return k;
+}
+
+static res_key key_w(const WCHAR *name)
+{
+    res_key k = { -1, NULL, NULL };
+    if (((uintptr_t)name >> 16) == 0) {
+        k.num = (int)(uintptr_t)name;
+    } else if (name[0] == '#') {
+        int n = 0;
+        for (const WCHAR *c = name + 1; *c >= '0' && *c <= '9'; c++)
+            n = n * 10 + (*c - '0');
+        k.num = n;
+    } else {
+        k.w = name;
+    }
+    return k;
+}
+
+static unsigned fold(unsigned c)
+{
+    return c >= 'a' && c <= 'z' ? c - 32 : c;
+}
+
+/* Step over a type or a name, saying whether it is the one asked for.
+ * Names compare without regard to case, as FindResource compares them --
+ * and as they have to, since the compiler writes them in capitals. */
+static int res_ident_is(const unsigned char **p, const unsigned char *end,
+                        const res_key *k)
+{
+    int match;
+    if (*p + 2 > end)
+        return 0;
+    if (rd16(*p) == 0xFFFF) {
+        if (*p + 4 > end)
+            return 0;
+        match = k->num >= 0 && (int)rd16(*p + 2) == k->num;
+        *p += 4;
+        return match;
+    }
+    match = k->num < 0;
+    for (int i = 0;; i++) {
+        unsigned c, want;
+        if (*p + 2 > end)
+            return 0;
+        c = rd16(*p);
+        *p += 2;
+        if (match) {
+            want = k->a ? (unsigned char)k->a[i] : k->w ? k->w[i] : 0;
+            if (fold(c) != fold(want))
+                match = 0;
+        }
+        if (!c)
+            break;
+    }
+    return match;
+}
+
+/* The entry of this type and name, or NULL: a pointer to its header, where
+ * its sizes are, and from which res_data finds the data.
  *
  * The sizes come out of the file, so every one of them is checked against
  * what is left rather than added to a pointer first: a truncated or
  * malformed .res would otherwise walk past the end, or -- with a size near
  * the top of its range -- wrap and walk backwards for ever. Nothing here
  * trusts the file further than the room it can prove it has. */
-static const unsigned char *res_find(int type, int name, unsigned *size)
+static const unsigned char *res_entry(const res_key *type, const res_key *name)
 {
     const unsigned char *p = ween_app_resource_data;
     const unsigned char *end = p + ween_app_resource_len;
@@ -97,13 +169,10 @@ static const unsigned char *res_find(int type, int name, unsigned *size)
         const unsigned char *q = p + 8;
         if (head_size < 8 || head_size > left)
             return NULL;
-        int t = res_ident(&q, end);
-        int n = res_ident(&q, end);
-        if (t == type && n == name && data_size <= left - head_size) {
-            if (size)
-                *size = data_size;
-            return p + head_size;
-        }
+        int t = res_ident_is(&q, end, type);
+        int n = res_ident_is(&q, end, name);
+        if (t && n && data_size <= left - head_size)
+            return p;
         /* both sizes are rounded up to the next four bytes, and a step that
          * does not move forward -- or does not fit -- ends the walk rather
          * than repeating it */
@@ -117,14 +186,89 @@ static const unsigned char *res_find(int type, int name, unsigned *size)
     return NULL;
 }
 
+/* An entry's data and its size. */
+static const unsigned char *res_data(const unsigned char *entry, unsigned *size)
+{
+    if (size)
+        *size = rd32(entry);
+    return entry + rd32(entry + 4);
+}
+
+/* The data of the first entry of this type and number, or NULL. */
+static const unsigned char *res_find(int type, int name, unsigned *size)
+{
+    res_key t = key_num(type), n = key_num(name);
+    const unsigned char *e = res_entry(&t, &n);
+    return e ? res_data(e, size) : NULL;
+}
+
 /* A resource name is either a string or a number smuggled in a pointer,
- * which is what MAKEINTRESOURCE does. Nothing here is stored by name: a
- * script that names a resource has that name in UTF-16 in the .res, and the
- * programs this serves all use numbers. */
+ * which is what MAKEINTRESOURCE does. The calls below that predate
+ * FindResource take numbers only: the programs they serve all use them. */
 static int res_number(LPCSTR name, int *ok)
 {
     *ok = name && ((uintptr_t)name >> 16) == 0;
     return *ok ? (int)(uintptr_t)name : 0;
+}
+
+/* ---- FindResource and the three calls after it ---------------------------
+ *
+ * The handle FindResource gives is the entry itself, and the one
+ * LoadResource gives is its data: the bytes are in the program already, so
+ * there is nothing to load, lock or free, which is also true on Windows,
+ * where LockResource has been a cast since 32-bit Windows. */
+
+static HRSRC find_resource(const res_key *name, const res_key *type)
+{
+    if ((name->num < 0 && !name->a && !name->w) ||
+        (type->num < 0 && !type->a && !type->w))
+        return NULL;
+    return (HRSRC)res_entry(type, name);
+}
+
+HRSRC FindResourceA(HMODULE module, LPCSTR name, LPCSTR type)
+{
+    res_key n, t;
+    (void)module;
+    if (!name || !type)
+        return NULL;
+    n = key_a(name);
+    t = key_a(type);
+    return find_resource(&n, &t);
+}
+
+HRSRC FindResourceW(HMODULE module, LPCWSTR name, LPCWSTR type)
+{
+    res_key n, t;
+    (void)module;
+    if (!name || !type)
+        return NULL;
+    n = key_w(name);
+    t = key_w(type);
+    return find_resource(&n, &t);
+}
+
+HGLOBAL LoadResource(HMODULE module, HRSRC res)
+{
+    (void)module;
+    return res ? (HGLOBAL)res_data((const unsigned char *)res, NULL) : NULL;
+}
+
+LPVOID LockResource(HGLOBAL data)
+{
+    return data;
+}
+
+DWORD SizeofResource(HMODULE module, HRSRC res)
+{
+    (void)module;
+    return res ? (DWORD)rd32((const unsigned char *)res) : 0;
+}
+
+BOOL FreeResource(HGLOBAL data)
+{
+    (void)data;
+    return FALSE; /* what Windows answers: there was nothing to free */
 }
 
 /* ---- what the words in a .res are made of -------------------------------- */
@@ -403,4 +547,75 @@ HICON LoadIconA(HINSTANCE inst, LPCSTR name)
     if (!img || !size)
         return NULL;
     return ween_icon_from_bits(img, size);
+}
+
+/* A cursor a program keeps in its script.
+ *
+ * The same two steps as an icon: an RT_GROUP_CURSOR directory naming the
+ * sizes it was drawn at, each row an RT_CURSOR of its own, whose data is the
+ * hot spot -- two words -- and then the image laid out as an icon's is. The
+ * row picked is the one nearest the size a cursor is shown at, and of those
+ * the one with the most colours. A cursor is made once and the same handle
+ * given every time after, as LoadCursor's shared cursors are. */
+#define WEEN_RT_CURSOR 1
+#define WEEN_RT_GROUP_CURSOR 12
+#define WEEN_CURSOR_SIZE 32
+
+HCURSOR ween_cursor_resource(LPCSTR name)
+{
+    static struct {
+        const unsigned char *entry;
+        HCURSOR cursor;
+    } made[32];
+    static int nmade;
+    res_key t = key_num(WEEN_RT_GROUP_CURSOR), n;
+    const unsigned char *entry, *dir, *img;
+    unsigned size = 0, count, best_id = 0;
+    int best_d = 1 << 20, best_bpp = -1;
+    HCURSOR cursor;
+    if (!name)
+        return NULL;
+    n = key_a(name);
+    entry = res_entry(&t, &n);
+    if (!entry)
+        return NULL;
+    for (int i = 0; i < nmade; i++)
+        if (made[i].entry == entry)
+            return made[i].cursor;
+    dir = res_data(entry, &size);
+    if (size < 6)
+        return NULL;
+    count = rd16(dir + 4);
+    if (!count || 6 + count * 14 > size)
+        return NULL;
+    for (unsigned i = 0; i < count; i++) {
+        /* width, height (doubled, for the mask under the colours), planes,
+         * bits a pixel, bytes, id */
+        const unsigned char *e = dir + 6 + i * 14;
+        int w = (int)rd16(e);
+        int bpp = (int)rd16(e + 6);
+        int d = w > WEEN_CURSOR_SIZE ? w - WEEN_CURSOR_SIZE : WEEN_CURSOR_SIZE - w;
+        if (d < best_d || (d == best_d && bpp > best_bpp)) {
+            best_d = d;
+            best_bpp = bpp;
+            best_id = rd16(e + 12);
+        }
+    }
+    if (!best_id)
+        return NULL;
+    size = 0;
+    img = res_find(WEEN_RT_CURSOR, (int)best_id, &size);
+    if (!img || size < 4)
+        return NULL;
+    cursor = ween_cursor_from_bits(img + 4, size - 4, (int)rd16(img),
+                                   (int)rd16(img + 2));
+    if (!cursor)
+        return NULL;
+    ((ween_cursor *)cursor)->shared = 1;
+    if (nmade < (int)(sizeof made / sizeof made[0])) {
+        made[nmade].entry = entry;
+        made[nmade].cursor = cursor;
+        nmade++;
+    }
+    return cursor;
 }

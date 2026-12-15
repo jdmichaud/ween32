@@ -2517,10 +2517,17 @@ static void hover_moved_to(struct ween_wnd *now)
 
 static int g_cursor_override = -1; /* what SetCursor asked for, this move */
 
+/* A cursor of the program's own, out of its resource script, or one of the
+ * stock shapes. As on Windows, an instance asks the program's resources and
+ * NULL asks the system's. Where Windows would then answer NULL -- an
+ * instance whose script has no such cursor, a number the system does not
+ * have -- this gives the stock shape or the arrow, as it always has here. */
 HCURSOR LoadCursorA(HINSTANCE inst, LPCSTR name)
 {
     int shape;
-    (void)inst;
+    HCURSOR own = inst ? ween_cursor_resource(name) : NULL;
+    if (own)
+        return own;
     switch ((int)(INT_PTR)name) {
     case 32513: shape = WEEN_CURSOR_IBEAM; break;
     case 32514: shape = WEEN_CURSOR_WAIT; break;
@@ -2585,17 +2592,95 @@ HCURSOR CreateCursor(HINSTANCE inst, int xhot, int yhot, int width,
     return (HCURSOR)c;
 }
 
+/* An RT_CURSOR image made into a cursor: read as the icon it is laid out
+ * as, then the colours kept where the mask draws and nothing elsewhere. */
+HCURSOR ween_cursor_from_bits(const unsigned char *bits, size_t len, int xhot,
+                              int yhot)
+{
+    ween_gdiobj *icon = (ween_gdiobj *)ween_icon_from_bits(bits, len);
+    ween_cursor *c;
+    size_t n;
+    if (!icon)
+        return NULL;
+    c = calloc(1, sizeof(*c));
+    n = (size_t)icon->bitmap.w * (size_t)icon->bitmap.h;
+    if (c)
+        c->argb = calloc(n, sizeof(unsigned));
+    if (!c || !c->argb) {
+        free(c);
+        DestroyIcon(icon);
+        return NULL;
+    }
+    c->magic = WEEN_CURSOR_MAGIC;
+    c->w = icon->bitmap.w;
+    c->h = icon->bitmap.h;
+    c->xhot = xhot;
+    c->yhot = yhot;
+    for (size_t i = 0; i < n; i++)
+        c->argb[i] = icon->mask[i] ? 0xFF000000u | (icon->bitmap.px[i] & 0xFFFFFFu)
+                                   : 0u;
+    DestroyIcon(icon);
+    return (HCURSOR)c;
+}
+
 BOOL DestroyCursor(HCURSOR cursor)
 {
     ween_cursor *c = (ween_cursor *)ween_cursor_of(cursor);
     if (!c)
         return FALSE;
+    if (c->shared) /* LoadCursor's own: Windows keeps it too */
+        return TRUE;
     /* whatever the backend made of it goes with it */
     if (ween_active_backend && ween_active_backend->set_cursor && c->backend)
         ween_active_backend->set_cursor(NULL, WEEN_CURSOR_ARROW, c);
     free(c->argb);
     c->magic = 0;
     free(c);
+    return TRUE;
+}
+
+/* A bitmap of w by h, filled by the caller: what GetIconInfo hands out. */
+static HBITMAP info_bitmap(int w, int h)
+{
+    return CreateBitmap(w, h, 1, 32, NULL);
+}
+
+/* The hot spot and two bitmaps of a cursor or an icon. A stock shape has
+ * a picture only where ween32 draws it itself -- the sizing arrows -- and
+ * answers FALSE for the rest, whose pictures belong to the window system. */
+BOOL GetIconInfo(HICON icon, PICONINFO info)
+{
+    const ween_cursor *c = ween_cursor_of(icon);
+    const ween_gdiobj *ic = NULL;
+    int w, h;
+    if (!icon || !info)
+        return FALSE;
+    if (!c && (INT_PTR)icon <= WEEN_CURSOR_COUNT)
+        c = ween_stock_cursor((int)(INT_PTR)icon - 1);
+    if (!c) {
+        ic = (const ween_gdiobj *)icon;
+        if (ic->kind != WEEN_OBJ_ICON)
+            return FALSE;
+    }
+    w = c ? c->w : ic->bitmap.w;
+    h = c ? c->h : ic->bitmap.h;
+    info->fIcon = c ? FALSE : TRUE;
+    info->xHotspot = (DWORD)(c ? c->xhot : w / 2);
+    info->yHotspot = (DWORD)(c ? c->yhot : h / 2);
+    info->hbmColor = info_bitmap(w, h);
+    info->hbmMask = info_bitmap(w, h);
+    if (!info->hbmColor || !info->hbmMask) {
+        DeleteObject(info->hbmColor);
+        DeleteObject(info->hbmMask);
+        return FALSE;
+    }
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
+        int drawn = c ? (c->argb[i] >> 24) != 0 : ic->mask[i] != 0;
+        ween_color col = c ? (ween_color)(c->argb[i] & 0xFFFFFFu) : ic->bitmap.px[i];
+        info->hbmColor->bitmap.px[i] = drawn ? col : 0;
+        info->hbmMask->bitmap.px[i] = drawn ? WEEN_RGBX(0, 0, 0)
+                                            : WEEN_RGBX(255, 255, 255);
+    }
     return TRUE;
 }
 
