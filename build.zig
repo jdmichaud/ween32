@@ -37,6 +37,8 @@ pub fn build(b: *std.Build) void {
         mod.linkSystemLibrary("gdi32", .{});
         mod.linkSystemLibrary("comctl32", .{});
         mod.linkSystemLibrary("comdlg32", .{});
+        // the registry, where a program keeps its settings
+        mod.linkSystemLibrary("advapi32", .{});
         // and the one a program without a C runtime would otherwise be
         // missing: the file calls, and what Zig's own start-up needs
         mod.linkSystemLibrary("kernel32", .{});

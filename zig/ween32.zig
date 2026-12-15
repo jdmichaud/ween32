@@ -613,6 +613,33 @@ pub extern fn SendMessageA(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callcon
 pub extern fn PostMessageA(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) BOOL;
 pub extern fn DefWindowProcA(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
 
+// ---- ADVAPI32: the registry ---------------------------------------------
+// Where a program keeps its settings: values under a key of
+// HKEY_CURRENT_USER. Off Windows, src/registry.c keeps them in a file in the
+// REGEDIT4 format, under the user's config directory or WEEN32_REGISTRY.
+pub const HKEY = *opaque {};
+pub const LSTATUS = LONG;
+pub const REGSAM = DWORD;
+/// `((HKEY)(UINT_PTR)((LONG)0x80000001))`: the LONG sign-extends.
+pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(@as(usize, @bitCast(@as(isize, @as(i32, @bitCast(@as(u32, 0x80000001)))))));
+pub const ERROR_SUCCESS = 0;
+pub const ERROR_FILE_NOT_FOUND = 2;
+pub const REG_SZ = 1;
+pub const REG_BINARY = 3;
+pub const REG_DWORD = 4;
+pub const REG_OPTION_NON_VOLATILE = 0x00000000;
+pub const KEY_QUERY_VALUE = 0x0001;
+pub const KEY_SET_VALUE = 0x0002;
+pub const KEY_READ = 0x20019;
+pub const KEY_WRITE = 0x20006;
+pub const KEY_ALL_ACCESS = 0xF003F;
+pub extern fn RegCreateKeyExA(key: HKEY, sub: LPCSTR, reserved: DWORD, class: ?[*:0]u8, options: DWORD, access: REGSAM, security: ?*anyopaque, out: *HKEY, disposition: ?*DWORD) callconv(.c) LSTATUS;
+pub extern fn RegOpenKeyExA(key: HKEY, sub: LPCSTR, options: DWORD, access: REGSAM, out: *HKEY) callconv(.c) LSTATUS;
+pub extern fn RegCloseKey(key: HKEY) callconv(.c) LSTATUS;
+pub extern fn RegQueryValueExA(key: HKEY, name: ?LPCSTR, reserved: ?*DWORD, kind: ?*DWORD, data: ?[*]BYTE, size: ?*DWORD) callconv(.c) LSTATUS;
+pub extern fn RegSetValueExA(key: HKEY, name: ?LPCSTR, reserved: DWORD, kind: DWORD, data: ?[*]const BYTE, size: DWORD) callconv(.c) LSTATUS;
+pub extern fn RegDeleteValueA(key: HKEY, name: ?LPCSTR) callconv(.c) LSTATUS;
+
 // ---- USER32: menus -------------------------------------------------------
 
 pub extern fn CreateMenu() callconv(.c) HMENU;
