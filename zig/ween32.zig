@@ -1135,6 +1135,7 @@ pub const EN_ESCAPE = 0x1301;
 pub const EM_GETMODIFY = 0x00B8;
 pub const EM_SETMODIFY = 0x00B9;
 pub const EM_SETSEL = 0x00B1;
+pub const EM_SETREADONLY = 0x00CF;
 pub const EM_GETSEL = 0x00B0;
 pub const EM_SETMARGINS = 0x00D3;
 pub const EC_LEFTMARGIN = 0x0001;

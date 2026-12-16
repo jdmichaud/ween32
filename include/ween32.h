@@ -636,6 +636,7 @@ typedef struct {
 #define EM_LINEFROMCHAR 0x00C9
 #define EM_EMPTYUNDOBUFFER 0x00CD
 #define EM_GETFIRSTVISIBLELINE 0x00CE
+#define EM_SETREADONLY 0x00CF
 #define EM_SETLIMITTEXT EM_LIMITTEXT
 /* The formatting rectangle: the box inside a control that the text is laid
  * out in, which is not the client rectangle and need not fill it. An EDIT and

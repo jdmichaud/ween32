@@ -165,6 +165,24 @@ int main(void)
     CHECK(SendMessageA(ed, EM_GETMODIFY, 0, 0) != 0,
           "so does a replacement");
 
+    /* ---- read-only ---- */
+
+    SetWindowTextA(ed, "kept");
+    CHECK(SendMessageA(ed, EM_SETREADONLY, TRUE, 0) != 0,
+          "a field can be made read-only");
+    CHECK((GetWindowLongA(ed, GWL_STYLE) & ES_READONLY) != 0,
+          "and its style says so");
+    SendMessageA(ed, EM_SETSEL, 0, 4);
+    typed(ed, "x");
+    {
+        char now[16];
+        GetWindowTextA(ed, now, sizeof now);
+        CHECK(strcmp(now, "kept") == 0, "typing changes nothing in it");
+    }
+    SendMessageA(ed, EM_SETREADONLY, FALSE, 0);
+    CHECK((GetWindowLongA(ed, GWL_STYLE) & ES_READONLY) == 0,
+          "and it can be made writable again");
+
     /* ---- taking it back ---- */
 
     SetWindowTextA(ed, "before");

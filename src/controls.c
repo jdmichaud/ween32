@@ -1543,6 +1543,15 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (e)
             e->limit = (int)wp;
         return 0;
+    case EM_SETREADONLY:
+        /* The style bit is what the rest of the control reads: a read-only
+         * field takes no typing and is painted on the face colour. */
+        if (wp)
+            wnd->style |= ES_READONLY;
+        else
+            wnd->style &= ~(DWORD)ES_READONLY;
+        InvalidateRect(wnd, NULL, TRUE);
+        return TRUE;
     case EM_CANUNDO:
         return e && e->undo ? TRUE : FALSE;
     case EM_EMPTYUNDOBUFFER:
