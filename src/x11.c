@@ -331,6 +331,7 @@ typedef struct x11_win_s {
     int w, h;
     ween_letterbox box;
     int zoom;    /* integer HiDPI magnification */
+    int mapped;  /* shown at least once */
     ween_surface zbuf; /* zoomed present buffer (zoom > 1) */
     struct x11_win_s *next;
 } x11_win;
@@ -432,8 +433,10 @@ static void *x11_open(int x, int y, int w, int h, const char *title,
                      X_PointerMotionMask | X_KeyPressMask | X_StructureNotifyMask);
     XAtom wm_delete = XInternAtom(dpy, "WM_DELETE_WINDOW", 0);
     XSetWMProtocols(dpy, win, &wm_delete, 1);
-    XMapWindow(dpy, win);
-    XMoveWindow(dpy, win, px, py); /* some WMs ignore the create position */
+    /* Not mapped here: x11_show does that, once the core has said whether
+     * the window can be resized and whose it is. A window manager reads the
+     * hints when the window is mapped, and mapping it now handed it the
+     * fixed size above, which i3 takes as a reason to float it. */
 
     XGC *gc = XCreateGC(dpy, win, 0, NULL);
     XImage *img = XCreateImage(dpy, XDefaultVisual(dpy, scr),
@@ -768,9 +771,13 @@ static void x11_resize(void *win, int w, int h)
 static void x11_show(void *win, int on)
 {
     x11_win *xw = win;
-    if (on)
+    if (on) {
         XMapWindow(xw->dpy, xw->win);
-    else
+        /* some window managers ignore the position a window was created at */
+        if (!xw->mapped)
+            XMoveWindow(xw->dpy, xw->win, xw->pos_x, xw->pos_y);
+        xw->mapped = 1;
+    } else
         XUnmapWindow(xw->dpy, xw->win);
     XFlush(xw->dpy);
 }

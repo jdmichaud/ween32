@@ -913,12 +913,6 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
                               : WEEN_WIN_UNMANAGED;
         wnd->backend_win =
             ween_active_backend->open(x, y, w, h, wnd->text, wflags);
-        /* A window is opened off the screen and appears when it is shown.
-         * Without WS_VISIBLE it stays back — which is how a box that is made
-         * once and put up later avoids standing in the corner of the screen
-         * from the moment the program starts. */
-        if (wnd->backend_win && ween_active_backend->show)
-            ween_active_backend->show(wnd->backend_win, (style & WS_VISIBLE) != 0);
         if (wnd->backend_win && (style & WS_THICKFRAME) &&
             ween_active_backend->set_resizable)
             ween_active_backend->set_resizable(wnd->backend_win, 1);
@@ -935,6 +929,19 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
                 parent && parent->backend_win ? parent->backend_win : NULL,
                 is_dialog);
         }
+        /* A window is opened off the screen and appears when it is shown.
+         * Without WS_VISIBLE it stays back — which is how a box that is made
+         * once and put up later avoids standing in the corner of the screen
+         * from the moment the program starts.
+         *
+         * Last, after it is said whether it can be resized and whose it is:
+         * a window manager decides how to manage a window when it is first
+         * put on the screen, from what it reads then. i3 floats a window
+         * whose size hints say it cannot be resized, and a dialog, and tiles
+         * everything else -- shown first, a resizable frame went up with the
+         * fixed size it was opened at, and a dialog as an application. */
+        if (wnd->backend_win && ween_active_backend->show)
+            ween_active_backend->show(wnd->backend_win, (style & WS_VISIBLE) != 0);
         /* A window that did not say where it goes is put somewhere by the
          * window system, and where that is has to be read back rather than
          * assumed: taking it for the origin is what left a maximised window
