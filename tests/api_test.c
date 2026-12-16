@@ -609,6 +609,20 @@ int main(void)
                   ween_headless_window_raised(ween_top_level(b)->backend_win),
               "and the window system was asked for it last");
 
+        {
+            /* A child put on top of its siblings comes first in their order,
+             * which is the order of GetWindow and of Tab. */
+            HWND c1 = CreateWindowExA(0, "weenzorder", "c1", WS_CHILD, 0, 0, 10,
+                                      10, a, NULL, NULL, NULL);
+            HWND c2 = CreateWindowExA(0, "weenzorder", "c2", WS_CHILD, 0, 0, 10,
+                                      10, a, NULL, NULL, NULL);
+            CHECK(GetWindow(a, GW_CHILD) == c1, "the first child is the oldest");
+            SetWindowPos(c2, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            CHECK(GetWindow(a, GW_CHILD) == c2, "HWND_TOP puts a child first");
+            CHECK(GetWindow(c2, GW_HWNDNEXT) == c1, "with its sibling after it");
+            DestroyWindow(c1);
+            DestroyWindow(c2);
+        }
         SetWindowPos(b, HWND_TOP, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
         CHECK(GetTopWindow(NULL) == a,

@@ -1370,6 +1370,22 @@ BOOL SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy,
         if (after == HWND_TOP)
             ween_raise_top(wnd);
     }
+    /* **A child goes to the top of its siblings too.** The first child is
+     * the top of a window's z-order, which is also the order GetWindow
+     * walks and the order Tab visits: a tabbed dialog puts each page it
+     * creates after its buttons back behind the tab strip this way. Only
+     * HWND_TOP, as for the top-levels. */
+    if (!(flags & SWP_NOZORDER) && wnd->parent && after == HWND_TOP) {
+        struct ween_wnd **link = &wnd->parent->first_child;
+        while (*link && *link != wnd)
+            link = &(*link)->next_sibling;
+        if (*link) {
+            *link = wnd->next_sibling;
+            wnd->next_sibling = wnd->parent->first_child;
+            wnd->parent->first_child = wnd;
+            InvalidateRect(wnd, NULL, TRUE);
+        }
+    }
     if (flags & SWP_NOMOVE) {
         x = wnd->x;
         y = wnd->y;

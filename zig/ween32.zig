@@ -462,6 +462,14 @@ pub extern fn AdjustWindowRect(rect: *RECT, style: DWORD, menu: BOOL) callconv(.
 pub extern fn AdjustWindowRectEx(rect: *RECT, style: DWORD, menu: BOOL, ex_style: DWORD) callconv(.c) BOOL;
 pub extern fn GetDpiForSystem() callconv(.c) UINT;
 pub extern fn MoveWindow(wnd: HWND, x: c_int, y: c_int, w: c_int, h: c_int, repaint: BOOL) callconv(.c) BOOL;
+pub extern fn SetWindowPos(wnd: HWND, after: ?HWND, x: c_int, y: c_int, cx: c_int, cy: c_int, flags: UINT) callconv(.c) BOOL;
+pub const SWP_NOSIZE = 0x0001;
+pub const SWP_NOMOVE = 0x0002;
+pub const SWP_NOZORDER = 0x0004;
+pub const SWP_NOREDRAW = 0x0008;
+pub const SWP_NOACTIVATE = 0x0010;
+pub const SWP_SHOWWINDOW = 0x0040;
+pub const SWP_HIDEWINDOW = 0x0080;
 pub extern fn InvalidateRect(wnd: HWND, rect: ?*const RECT, erase: BOOL) callconv(.c) BOOL;
 pub extern fn UpdateWindow(wnd: HWND) callconv(.c) BOOL;
 pub extern fn GetDlgItem(dlg: HWND, id: c_int) callconv(.c) ?HWND;
