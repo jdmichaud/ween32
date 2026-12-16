@@ -719,12 +719,14 @@ void ween_classic_scroll_arrow(ween_surface *s, int x, int y, int w, int h,
     if (tri < 2)
         tri = 2;
 
-    /* An enabled arrow button gets the plain raised edge; a disabled or
-     * pushed one goes through the push-button path, which is soft. */
-    if (!inactive && !pushed)
+    /* An arrow button, enabled or not, gets the plain raised edge (light
+     * outside, white inside: a list kept with nothing to scroll, captured
+     * on Windows 2000, has it; Wine makes a disabled one soft); a pushed
+     * one goes through the push-button path, which is soft. */
+    if (!pushed)
         ween_classic_edge(s, x, y, w, h, EDGE_RAISED, BF_RECT | BF_MIDDLE, NULL);
     else
-        ween_classic_edge(s, x, y, w, h, pushed ? EDGE_SUNKEN : EDGE_RAISED,
+        ween_classic_edge(s, x, y, w, h, EDGE_SUNKEN,
                           BF_RECT | BF_SOFT | BF_MIDDLE, NULL);
 
     switch (dir) {
