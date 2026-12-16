@@ -4922,6 +4922,25 @@ static LRESULT static_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             EndPaint(wnd, &ps);
             return 0;
+        /* Drawn by the parent: WM_DRAWITEM with the whole client area, as
+         * a sample box of a dialog wants. */
+        case SS_OWNERDRAW: {
+            HWND parent = GetParent(wnd);
+            if (parent) {
+                DRAWITEMSTRUCT di;
+                memset(&di, 0, sizeof di);
+                di.CtlType = ODT_STATIC;
+                di.CtlID = (UINT)wnd->id;
+                di.itemAction = ODA_DRAWENTIRE;
+                di.itemState = (wnd->style & WS_DISABLED) ? ODS_DISABLED : 0;
+                di.hwndItem = wnd;
+                di.hDC = dc;
+                di.rcItem = r;
+                SendMessageA(parent, WM_DRAWITEM, (WPARAM)wnd->id, (LPARAM)&di);
+            }
+            EndPaint(wnd, &ps);
+            return 0;
+        }
         /* A rule, a column or a frame of them: an etched edge and no text at
          * all. What a dialog rules a section off with. */
         case SS_ETCHEDHORZ:

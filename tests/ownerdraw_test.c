@@ -24,7 +24,8 @@ static int g_failures = 0;
 
 enum { ID_LIST = 100, ID_BUTTON };
 
-static int g_drawn, g_selected_drawn, g_bad_type;
+static int g_drawn, g_selected_drawn, g_bad_type, g_static_drawn;
+static RECT g_static;
 static RECT g_second;
 static RECT g_button;
 static UINT g_button_state;
@@ -35,6 +36,12 @@ static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
         g_button = di->rcItem;
         g_button_state = di->itemState;
+        return TRUE;
+    }
+    if (msg == WM_DRAWITEM && ((const DRAWITEMSTRUCT *)lp)->CtlType == ODT_STATIC) {
+        const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
+        g_static_drawn++;
+        g_static = di->rcItem;
         return TRUE;
     }
     if (msg == WM_DRAWITEM) {
@@ -146,6 +153,18 @@ int main(void)
         CHECK(black == 0 && grey > 0,
               "a bar kept with nothing to scroll has greyed arrows");
         DestroyWindow(few);
+    }
+
+    /* a static the parent draws (SS_OWNERDRAW): its whole client area */
+    {
+        HWND sample = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
+                                      20, 200, 60, 30, host, (HMENU)(UINT_PTR)300, NULL, NULL);
+        InvalidateRect(sample, NULL, TRUE);
+        UpdateWindow(sample);
+        CHECK(g_static_drawn > 0 && g_static.left == 0 && g_static.top == 0 &&
+                  g_static.right == 60 && g_static.bottom == 30,
+              "an owner-drawn static is handed its whole client area");
+        DestroyWindow(sample);
     }
 
     /* a button the parent draws: the whole of it, and its state */
