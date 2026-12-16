@@ -183,6 +183,15 @@ int main(void)
     CHECK((GetWindowLongA(ed, GWL_STYLE) & ES_READONLY) == 0,
           "and it can be made writable again");
 
+    /* ---- WM_SETTEXT sent, not SetWindowTextA ---- */
+
+    CHECK(SendMessageA(ed, WM_SETTEXT, 0, (LPARAM) "sent") != 0,
+          "a field takes WM_SETTEXT sent to it");
+    CHECK(strcmp(text_of(ed), "sent") == 0,
+          "and keeps that text, as a control handing it on needs");
+    SendMessageA(ed, WM_SETTEXT, 0, (LPARAM)ed->text);
+    CHECK(strcmp(text_of(ed), "sent") == 0, "its own text sent to it stays");
+
     /* ---- taking it back ---- */
 
     SetWindowTextA(ed, "before");

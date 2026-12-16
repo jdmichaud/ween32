@@ -4557,6 +4557,15 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         DestroyWindow(wnd);
         return 0;
 
+    case WM_SETTEXT:
+        /* A window keeps the text it is sent, as DefWindowProc does in
+         * Windows: a control that hands WM_SETTEXT on to a child it holds
+         * sets the child's text. SetWindowTextA has stored it already; the
+         * window's own copy is not copied onto itself. */
+        if ((const char *)lp != wnd->text && !ween_wnd_set_text(wnd, (const char *)lp))
+            return FALSE;
+        ween_damage_all(wnd);
+        return TRUE;
     case WM_GETTEXT: {
         /* the window's own copy, which is what every window that keeps one
          * answers with; a control that keeps its text somewhere else -- a
