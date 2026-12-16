@@ -2804,6 +2804,9 @@ BOOL DestroyWindow(HWND wnd);
 BOOL ShowWindow(HWND wnd, int cmd);
 BOOL SetWindowTextA(HWND wnd, LPCSTR text);
 int GetWindowTextA(HWND wnd, LPSTR out, int max);
+/* The name of the window's class, cut to `max` - 1 characters; the
+ * characters copied. */
+int GetClassNameA(HWND wnd, LPSTR out, int max);
 BOOL GetClientRect(HWND wnd, LPRECT rect);
 BOOL AdjustWindowRect(LPRECT rect, DWORD style, BOOL menu);
 BOOL AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD ex_style);

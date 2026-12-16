@@ -442,6 +442,7 @@ pub extern fn IsZoomed(wnd: HWND) callconv(.c) BOOL;
 pub extern fn SystemParametersInfoA(action: UINT, param: UINT, out: ?*anyopaque, win_ini: UINT) callconv(.c) BOOL;
 pub extern fn SetWindowTextA(wnd: HWND, text: LPCSTR) callconv(.c) BOOL;
 pub extern fn GetWindowTextA(wnd: HWND, out: LPSTR, max: c_int) callconv(.c) c_int;
+pub extern fn GetClassNameA(wnd: HWND, out: LPSTR, max: c_int) callconv(.c) c_int;
 pub extern fn GetWindowTextLengthA(wnd: HWND) callconv(.c) c_int;
 
 /// The local time, as a program asks for it rather than as libc gives it.

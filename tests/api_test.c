@@ -653,6 +653,19 @@ int main(void)
         CHECK(!IsWindow(top), "and a destroyed top-level");
     }
 
+    {
+        char name[32];
+        HWND top = CreateWindowExA(0, "weentest", "", WS_POPUP, 0, 0, 10, 10,
+                                   NULL, NULL, NULL, NULL);
+        CHECK(GetClassNameA(top, name, sizeof name) == 8 &&
+                  strcmp(name, "weentest") == 0,
+              "GetClassNameA gives the class a window was made of");
+        CHECK(GetClassNameA(top, name, 5) == 4 && strcmp(name, "ween") == 0,
+              "and cuts it to the room given, with its end");
+        CHECK(GetClassNameA(top, name, 0) == 0, "and copies nothing into none");
+        DestroyWindow(top);
+    }
+
     CHECK(MessageBeep(MB_ICONHAND), "MessageBeep succeeds");
 
     {

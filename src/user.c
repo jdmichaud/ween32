@@ -1231,6 +1231,21 @@ int GetWindowTextA(HWND wnd, LPSTR out, int max)
     return (int)SendMessageA(wnd, WM_GETTEXT, (WPARAM)max, (LPARAM)out);
 }
 
+int GetClassNameA(HWND wnd, LPSTR out, int max)
+{
+    const char *name;
+    int n;
+    if (!wnd || !out || max <= 0)
+        return 0;
+    name = wnd->cls && wnd->cls->name ? wnd->cls->name : "";
+    n = (int)strlen(name);
+    if (n > max - 1)
+        n = max - 1;
+    memcpy(out, name, (size_t)n);
+    out[n] = 0;
+    return n;
+}
+
 BOOL MoveWindow(HWND wnd, int x, int y, int w, int h, BOOL repaint)
 {
     if (!wnd)
