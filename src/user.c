@@ -4521,9 +4521,11 @@ static void pb_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     tr.top += ((tr.bottom - tr.top) - lh) / 2;
     tr.bottom = tr.top + lh;
     button_label(wnd, dc, &tr, DT_CENTER | DT_SINGLELINE);
-    if (ween_focus_get() == wnd && !(wnd->style & WS_DISABLED)) {
+    if (ween_focus_get() == wnd && !(wnd->style & WS_DISABLED) &&
+        ween_ui_focus_cues) {
         /* Wine's PB_Paint: the focus rectangle is the face, inset past the
-         * bevel — how a keyboard user sees where they are. */
+         * bevel — how a keyboard user sees where they are; not while the
+         * focus cues are hidden (UISF_HIDEFOCUS), as after the mouse. */
         struct ween_wnd *top = ween_top_level(wnd);
         int ox, oy;
         ween_client_origin(wnd, &ox, &oy);
