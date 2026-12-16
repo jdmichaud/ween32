@@ -155,6 +155,25 @@ int main(void)
         DestroyWindow(few);
     }
 
+    /* a disabled label is grey text, and no black (win32's static) */
+    {
+        HWND label = CreateWindowExA(0, "STATIC", "Indent:", WS_CHILD | WS_VISIBLE | WS_DISABLED,
+                                     20, 240, 60, 16, host, NULL, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)label);
+        int ox, oy, black = 0, grey = 0;
+        InvalidateRect(label, NULL, TRUE);
+        UpdateWindow(label);
+        ween_client_origin(label, &ox, &oy);
+        for (int y = oy; y < oy + 16; y++)
+            for (int x = ox; x < ox + 60; x++) {
+                ween_color px = top->surface.px[y * top->surface.w + x] & 0xFFFFFF;
+                black += px == 0;
+                grey += px == 0x808080;
+            }
+        CHECK(black == 0 && grey > 0, "a disabled label is drawn in grey");
+        DestroyWindow(label);
+    }
+
     /* a static the parent draws (SS_OWNERDRAW): its whole client area */
     {
         HWND sample = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,

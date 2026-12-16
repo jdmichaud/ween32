@@ -4971,7 +4971,11 @@ static LRESULT static_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         }
         FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
-        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+        /* A disabled label is grey text, flat: win32 sets COLOR_GRAYTEXT
+         * rather than embossing it as a button does (Excel 2000's Indent:
+         * on Format Cells, Alignment). */
+        SetTextColor(dc, GetSysColor((wnd->style & WS_DISABLED) ? COLOR_GRAYTEXT
+                                                                : COLOR_BTNTEXT));
         /* A label wraps at its own width unless it was made not to, which is
          * what SS_LEFT means in win32 and what a paragraph in a dialog needs.
          * SS_SIMPLE and SS_LEFTNOWORDWRAP are the ones that stay on one
