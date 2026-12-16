@@ -927,6 +927,14 @@ void ween_work_area(RECT *r);
 void ween_maximize(struct ween_wnd *wnd);
 void ween_restore(struct ween_wnd *wnd);
 
+/* The window system says what size a window of its own now is: a
+ * WEEN_EV_RESIZE, from whichever loop happened to be waiting when it came.
+ * A window with a sizing border takes the size and hears WM_SIZE. X sends a
+ * ConfigureNotify once, so a loop that drops one leaves the window laid out
+ * for a size it no longer has until the next -- which is why every loop that
+ * reads events hands them here rather than ignoring them. */
+void ween_window_system_resized(const ween_event *ev);
+
 /* Where a top-level window's client-area origin is on the desktop, for the
  * benefit of anything placed in desktop coordinates. Falls back to where the
  * window asked to be when the backend cannot say. */

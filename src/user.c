@@ -3264,6 +3264,44 @@ static void resize_top(struct ween_wnd *top, int w, int h)
     ween_damage_all(top);
 }
 
+/* The window manager gave a window of its own a geometry.
+ *
+ * A window with a sizing border follows it -- that is what resizable means.
+ * One without has told the window manager its size is fixed, and win32
+ * semantics are that it cannot be resized at all; a tiling window manager
+ * hands back its tile regardless, and stretching to fill it would lay out a
+ * dialog at a size it was never written for. The backend centres it instead.
+ *
+ * **A maximised window follows it too, unless ween32 is the one keeping it
+ * maximised.** A backend with a `maximize` hook puts the window over the work
+ * area itself, as Windows does, and nothing else may resize it then. A
+ * backend without one (X11) only asked for the screen: the window manager
+ * decides, and a tiling one -- i3 in any of its layouts, or its fullscreen --
+ * answers with a tile smaller than the screen. Keeping the screen's size
+ * meant laying the window out for pixels it did not have: the right of its
+ * caption, with its three buttons, and the bottom, with a status bar and the
+ * sizing grip, were drawn past the edge of the window and never seen. The
+ * window stays maximised, and WM_SIZE says SIZE_MAXIMIZED, since the tile is
+ * the whole of the screen it is given. */
+static void take_window_system_size(struct ween_wnd *top, int w, int h)
+{
+    if (!top || top->parent || !(top->style & WS_THICKFRAME))
+        return;
+    if (top->maximized && ween_active_backend &&
+        ween_active_backend->maximize)
+        return;
+    resize_top(top, w, h);
+}
+
+void ween_window_system_resized(const ween_event *ev)
+{
+    struct ween_wnd *top = ev->win ? NULL : g_active;
+    for (struct ween_wnd *t = g_tops; ev->win && t; t = t->next_top)
+        if (t->backend_win == ev->win)
+            top = t;
+    take_window_system_size(top, ev->x, ev->y);
+}
+
 /* Dragging a sizing border: the pointer moves an edge, the window follows.
  *
  * Two things this cannot do by counting steps. The size is measured from
@@ -3350,6 +3388,11 @@ static void nc_drag_caption(struct ween_wnd *top, const ween_event *down)
             ween_flush_paint();
             continue;
         }
+        if (ev.kind == WEEN_EV_RESIZE) { /* not to be lost: X says it once */
+            ween_window_system_resized(&ev);
+            ween_flush_paint();
+            continue;
+        }
         if (ev.kind == WEEN_EV_MOUSE_MOVE) {
             int want_x = (ev.x_root - x0) / zoom, want_y = (ev.y_root - y0) / zoom;
             if (want_x == dx && want_y == dy)
@@ -3382,6 +3425,11 @@ static void nc_track_button(struct ween_wnd *top, int which)
         ween_event ev = ween_active_backend->next_event(top->backend_win, -1);
         if (ev.kind == WEEN_EV_EXPOSE) {
             ween_mark_exposed(&ev);
+            ween_flush_paint();
+            continue;
+        }
+        if (ev.kind == WEEN_EV_RESIZE) { /* not to be lost: X says it once */
+            ween_window_system_resized(&ev);
             ween_flush_paint();
             continue;
         }
@@ -3422,6 +3470,11 @@ static void nc_track_close(struct ween_wnd *top)
         ween_event ev = ween_active_backend->next_event(top->backend_win, -1);
         if (ev.kind == WEEN_EV_EXPOSE) {
             ween_mark_exposed(&ev);
+            ween_flush_paint();
+            continue;
+        }
+        if (ev.kind == WEEN_EV_RESIZE) { /* not to be lost: X says it once */
+            ween_window_system_resized(&ev);
             ween_flush_paint();
             continue;
         }
@@ -3759,14 +3812,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
         route_mouse(top, WM_MOUSEMOVE, ev->x, ev->y);
         break;
     case WEEN_EV_RESIZE:
-        /* The window manager gave us a geometry. A window with a sizing border
-         * follows it — that is what resizable means. One without has told the
-         * window manager its size is fixed, and win32 semantics are that it
-         * cannot be resized at all; a tiling window manager hands back its
-         * tile regardless, and stretching to fill it would lay out a dialog at
-         * a size it was never written for. The backend centres it instead. */
-        if ((top->style & WS_THICKFRAME) && !top->maximized)
-            resize_top(top, ev->x, ev->y);
+        take_window_system_size(top, ev->x, ev->y);
         break;
     case WEEN_EV_WHEEL:
         /* win32 sends the wheel to the focused window, not the one under the

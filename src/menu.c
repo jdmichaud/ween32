@@ -1199,6 +1199,13 @@ static void session_run(menu_session *s)
                 ween_damage_all(s->level[i].wnd);
             break;
 
+        case WEEN_EV_RESIZE:
+            /* the window manager re-tiled the owner while its menu was up:
+             * X says so once, and a menu that swallowed it would leave the
+             * owner laid out for a size it no longer has */
+            ween_window_system_resized(&ev);
+            break;
+
         case WEEN_EV_END:
         case WEEN_EV_CLOSE:
             s->done = 1;
