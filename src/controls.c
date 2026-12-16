@@ -7318,11 +7318,14 @@ static ween_updown *updown_of(HWND w)
  * Offline Files page, whose buttons are seven high; on buttons eight high
  * and fourteen wide or more it is five, three and one (Excel 2000's Format
  * Cells, Alignment). `cy` is the top of the arrow. */
-static void updown_arrow(ween_surface *s, int cx, int cy, int up, int rows)
+/* A disabled pair has its arrows in the shadow colour, with no white
+ * under them (Excel's Tools > Options, Edit: Places). */
+static void updown_arrow(ween_surface *s, int cx, int cy, int up, int rows,
+                         ween_color ink)
 {
     for (int i = 0; i < rows; i++) {
         int half = up ? i : rows - 1 - i;
-        ween_surface_fill(s, cx - half, cy + i, 2 * half + 1, 1, WEEN_BLACK);
+        ween_surface_fill(s, cx - half, cy + i, 2 * half + 1, 1, ink);
     }
 }
 
@@ -7430,7 +7433,8 @@ static LRESULT updown_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                                down);
             updown_arrow(&top->surface,
                          ox + left + (cr.right - left) / 2 + (down ? 1 : 0),
-                         oy + y + at + (down ? 1 : 0), !i, rows);
+                         oy + y + at + (down ? 1 : 0), !i, rows,
+                         (wnd->style & WS_DISABLED) ? WEEN_SHADOW : WEEN_BLACK);
         }
         EndPaint(wnd, &ps);
         return 0;

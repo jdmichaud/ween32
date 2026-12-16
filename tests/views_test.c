@@ -1025,6 +1025,38 @@ int main(void)
                 DestroyWindow(field);
             }
             {
+                /* disabled, an up-down draws its arrows grey: the black
+                 * they had becomes grey, and the bevel stays as it was */
+                HWND field = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "2",
+                                             WS_CHILD | WS_VISIBLE, 260, 180, 45, 20, w,
+                                             NULL, NULL, NULL);
+                HWND spin = CreateWindowExA(0, UPDOWN_CLASSA, "",
+                                            WS_CHILD | WS_VISIBLE | UDS_AUTOBUDDY |
+                                                UDS_ALIGNRIGHT,
+                                            0, 0, 0, 0, w, NULL, NULL, NULL);
+                struct ween_wnd *tw = ween_top_level(w);
+                int black[2] = { 0, 0 }, grey[2] = { 0, 0 };
+                for (int k = 0; k < 2; k++) {
+                    RECT sr;
+                    int ox, oy;
+                    EnableWindow(spin, k == 0);
+                    InvalidateRect(w, NULL, TRUE);
+                    ween_flush_paint();
+                    GetClientRect(spin, &sr);
+                    ween_client_origin(spin, &ox, &oy);
+                    for (int y = 0; tw && y < sr.bottom; y++)
+                        for (int x = 0; x < sr.right; x++) {
+                            unsigned c = tw->surface.px[(oy + y) * tw->surface.w + ox + x] & 0xffffff;
+                            black[k] += c == 0;
+                            grey[k] += c == 0x808080;
+                        }
+                }
+                CHECK(black[1] < black[0] && grey[1] - grey[0] == black[0] - black[1],
+                      "a disabled up-down draws its arrows grey");
+                DestroyWindow(spin);
+                DestroyWindow(field);
+            }
+            {
                 /* moved to a new size, it stays closed and the height
                  * becomes the dropped one, as at creation */
                 RECT before, after;
