@@ -749,6 +749,9 @@ void ween_combo_list_rect(HWND combo, RECT *out);
  * for it, since a list that stops at eight rows and can be dragged taller has
  * a size worth checking. */
 void ween_combo_list_rect(HWND combo, RECT *out);
+/* The height a child given `h` by MoveWindow ends with: a drop-down combo
+ * keeps its closed one and takes `h` as its dropped height. */
+int ween_combo_moved_height(HWND wnd, int h);
 void ween_controls_free(HWND w); /* per-class state, on destroy */
 
 /* Window text. Grows to fit whatever is stored; both return 0 only if the

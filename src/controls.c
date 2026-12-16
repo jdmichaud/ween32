@@ -2890,6 +2890,22 @@ static void combo_list_draw(ween_surface *surface, int x, int y)
     }
 }
 
+/* **A drop-down combo moved to a new size keeps its closed height**: the
+ * height asked for is the one it has with its list down, as at creation.
+ * win32 does this in the combo's WM_WINDOWPOSCHANGING; a dialog laid out
+ * again with MoveWindow, as a tabbed page is, relies on it. Any other
+ * window keeps the height it was given. */
+static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+int ween_combo_moved_height(HWND wnd, int h)
+{
+    if (!wnd || !wnd->cls || wnd->cls->proc != combo_proc || combo_simple(wnd))
+        return h;
+    ween_items *it = items_of(wnd);
+    if (it)
+        it->drop_h = h;
+    return combo_closed_h(wnd);
+}
+
 void ween_combo_list_rect(HWND combo, RECT *out)
 {
     int x, y, w, h;

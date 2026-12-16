@@ -1003,6 +1003,16 @@ int main(void)
                 sprintf(name, "row%02d", k);
                 SendMessageA(tall, CB_ADDSTRING, 0, (LPARAM)name);
             }
+            {
+                /* moved to a new size, it stays closed and the height
+                 * becomes the dropped one, as at creation */
+                RECT before, after;
+                GetWindowRect(tall, &before);
+                MoveWindow(tall, 350, 200, 160, 21 + 10 * ih + 2, TRUE);
+                GetWindowRect(tall, &after);
+                CHECK(after.bottom - after.top == before.bottom - before.top,
+                      "a drop-down combo moved to a size keeps its closed height");
+            }
             SendMessageA(tall, CB_SETCURSEL, 0, 0);
             SendMessageA(tall, CB_SHOWDROPDOWN, TRUE, 0);
             ween_combo_list_rect(tall, &r);

@@ -1249,6 +1249,7 @@ BOOL MoveWindow(HWND wnd, int x, int y, int w, int h, BOOL repaint)
         if (ween_active_backend && ween_active_backend->resize)
             ween_active_backend->resize(wnd->backend_win, wnd->w, wnd->h);
     } else {
+        h = ween_combo_moved_height(wnd, h);
         int moved = w != wnd->w || h != wnd->h;
         wnd->w = w;
         wnd->h = h;
