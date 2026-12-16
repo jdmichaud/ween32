@@ -3550,6 +3550,16 @@ void ween_mark_exposed(const ween_event *ev)
         ween_damage_all(target);
 }
 
+/* The window whose coordinates a pointer event arrives in: the active one,
+ * as `pointer_over` reads them. Not the newest top-level window: a popup that
+ * never takes the activation -- a tip put up during a drag -- would otherwise
+ * move the coordinates of every event after it by the frame the active
+ * window leaves out. */
+static struct ween_wnd *pointer_frame(void)
+{
+    return g_active ? g_active : g_tops;
+}
+
 /* Which window a pointer event happened in, and the event moved into that
  * window's coordinates. Events arrive measured against the active window; a
  * popup standing over it takes any that land on it, without becoming active
@@ -3868,8 +3878,8 @@ BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
             g_quit_scripted = 0;
             continue;
         }
-        ween_event ev =
-            ween_active_backend->next_event(g_tops->backend_win, timer_timeout());
+        ween_event ev = ween_active_backend->next_event(
+            pointer_frame()->backend_win, timer_timeout());
         if (ev.kind == WEEN_EV_NONE) { /* the wait expired: a timer is due */
             fire_due_timers();
             continue;
@@ -3974,7 +3984,8 @@ BOOL PeekMessageA(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove)
             if (g_qtail != before)
                 continue;
         }
-        ween_event ev = ween_active_backend->next_event(g_tops->backend_win, 0);
+        ween_event ev =
+            ween_active_backend->next_event(pointer_frame()->backend_win, 0);
         if (ev.kind == WEEN_EV_NONE || ev.kind == WEEN_EV_END) {
             ween_flush_paint();
             /* a paint may post, and the window it painted may want it now */

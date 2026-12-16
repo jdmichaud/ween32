@@ -77,6 +77,31 @@ static void inject(ween_ev_kind kind, int x, int y, unsigned vk, int alt)
     ween_headless_inject(ev);
 }
 
+/* A drag that puts up a popup which never takes the activation -- the tip
+ * of a column being sized -- and the pointer positions it hears after. */
+static int g_drag_x[4];
+static int g_drag_n;
+static HWND g_drag_tip;
+
+static LRESULT CALLBACK drag_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_LBUTTONDOWN || msg == WM_MOUSEMOVE || msg == WM_LBUTTONUP) {
+        if (g_drag_n < 4)
+            g_drag_x[g_drag_n++] = (short)LOWORD(lp);
+        if (msg == WM_LBUTTONDOWN) {
+            SetCapture(wnd);
+            g_drag_tip = CreateWindowExA(WS_EX_TOOLWINDOW, "weencapture", "",
+                                         WS_POPUP, 300, 20, 60, 17, wnd, NULL,
+                                         NULL, NULL);
+            ShowWindow(g_drag_tip, SW_SHOWNOACTIVATE);
+        } else if (msg == WM_LBUTTONUP) {
+            ReleaseCapture();
+        }
+        return 0;
+    }
+    return DefWindowProcA(wnd, msg, wp, lp);
+}
+
 static void run_loop(void)
 {
     MSG msg;
@@ -212,6 +237,35 @@ int main(void)
     CHECK(GetCapture() == NULL, "and nobody holds it");
 
     DestroyWindow(top);
+
+    /* ---- a popup put up during a drag moves nothing (the frame above,
+     * a popup itself, is gone: it would take the pointer) ---- */
+    {
+        WNDCLASSA dc;
+        memset(&dc, 0, sizeof(dc));
+        dc.lpfnWndProc = drag_proc;
+        dc.lpszClassName = "weendrag";
+        RegisterClassA(&dc);
+        HWND big = CreateWindowExA(0, "weencapture", "big",
+                                   WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, NULL,
+                                   NULL, NULL, NULL);
+        HWND pad = CreateWindowExA(0, "weendrag", "", WS_CHILD | WS_VISIBLE,
+                                   10, 10, 200, 100, big, NULL, NULL, NULL);
+        ShowWindow(big, SW_SHOWMAXIMIZED);
+        UpdateWindow(big);
+        g_drag_n = 0;
+        inject(WEEN_EV_MOUSE_DOWN, 50, 60, 0, 0);
+        inject(WEEN_EV_MOUSE_MOVE, 60, 60, 0, 0);
+        inject(WEEN_EV_MOUSE_UP, 70, 60, 0, 0);
+        run_loop();
+        CHECK(g_drag_n == 3 && g_drag_x[1] - g_drag_x[0] == 10 &&
+                  g_drag_x[2] - g_drag_x[0] == 20,
+              "the pointer keeps its place after a popup is put up");
+        DestroyWindow(g_drag_tip);
+        DestroyWindow(pad);
+        DestroyWindow(big);
+    }
+
     if (g_failures) {
         printf("%d failure(s)\n", g_failures);
         return 1;
