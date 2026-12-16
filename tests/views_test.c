@@ -1012,6 +1012,16 @@ int main(void)
                 GetWindowRect(tall, &after);
                 CHECK(after.bottom - after.top == before.bottom - before.top,
                       "a drop-down combo moved to a size keeps its closed height");
+                HWND field = CreateWindowExA(0, "COMBOBOX", "",
+                                             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                             350, 240, 160, 100, w, NULL, NULL, NULL);
+                SendMessageA(field, CB_SETITEMHEIGHT, (WPARAM)-1, 16);
+                GetWindowRect(field, &after);
+                CHECK(after.bottom - after.top == 22 &&
+                          SendMessageA(field, CB_GETITEMHEIGHT, (WPARAM)-1, 0) == 16 &&
+                          SendMessageA(field, CB_GETITEMHEIGHT, 0, 0) == ih,
+                      "CB_SETITEMHEIGHT -1 sets the field, six less than the closed combo");
+                DestroyWindow(field);
             }
             SendMessageA(tall, CB_SETCURSEL, 0, 0);
             SendMessageA(tall, CB_SHOWDROPDOWN, TRUE, 0);

@@ -2106,6 +2106,8 @@ typedef struct {
     int drop_h; /* the height it was created with, which is the height it has
                  * with its list down — where the row count comes from */
     int item_h; /* a row's height when the program set one, 0 for the font's */
+    int field_h; /* combo box: the field's height when CB_SETITEMHEIGHT gave
+                  * one with -1, 0 for the rows' */
     char was[260]; /* and what was in it when the typing started */
 } ween_items;
 
@@ -2229,7 +2231,9 @@ static int combo_closed_h(HWND wnd)
     const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
     const ween_items *it = wnd->ctl;
     int row = f ? f->ascent - f->descent + 2 : 15;
-    if (it && it->item_h > 0)
+    if (it && it->field_h > 0)
+        row = it->field_h;
+    else if (it && it->item_h > 0)
         row = it->item_h;
     else if (it && it->images && row < WEEN_CBEX_IMAGE)
         row = WEEN_CBEX_IMAGE;
@@ -3674,8 +3678,26 @@ static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case CB_GETITEMHEIGHT:
         /* how tall one row of the dropped list is, which is what anyone
-         * sizing a combo box to a number of rows has to ask */
+         * sizing a combo box to a number of rows has to ask; -1 asks for
+         * the field's */
+        if ((int)wp == -1)
+            return combo_closed_h(wnd) - 6;
         return item_height(wnd);
+    case CB_SETITEMHEIGHT:
+        /* -1 is the field, which sets the closed control's height (six
+         * more); anything else the rows of the list */
+        it = items_of(wnd);
+        if (!it || (int)lp <= 0 || (int)lp > 255)
+            return -1; /* CB_ERR */
+        if ((int)wp == -1) {
+            it->field_h = (int)lp;
+            if (!combo_simple(wnd))
+                wnd->h = combo_closed_h(wnd);
+        } else {
+            it->item_h = (int)lp;
+        }
+        InvalidateRect(wnd, NULL, FALSE);
+        return 0;
     case CBEM_SETIMAGELIST: {
         HIMAGELIST was;
         it = items_of(wnd);
