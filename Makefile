@@ -14,7 +14,7 @@ X11     ?= 1
 OBJS = src/surface.o src/classic.o src/font.o src/marlett.o src/fonts.o src/propsheet.o \
        src/file.o src/kernel.o src/shell.o src/shellart.o src/cursorart.o src/gdi.o src/draw.o src/comdlg.o src/printing.o src/menu.o src/imagelist.o src/user.o src/richedit.o src/dialog.o src/registry.o src/resource.o src/resource_none.o src/winmain.o src/controls.o src/headless.o src/x11.o
 
-LIBS =
+LIBS = -lm
 ifeq ($(X11),1)
 src/x11.o: CFLAGS += -DWEEN_BACKEND_X11
 LIBS += -lX11

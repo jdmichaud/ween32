@@ -5,6 +5,7 @@
  * are the authentic Wine Win2000 defaults, which is what makes DrawEdge and
  * friends come out pixel-identical to the classic look. */
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -754,6 +755,64 @@ static BOOL text_out_turned(HDC dc, const ween_strike *level, int x, int y,
     return TRUE;
 }
 
+/* Text at any other angle: drawn level on a scratch surface, then each
+ * pixel of the device near the turned text takes the level pixel its
+ * centre falls on, turned back about the reference point (the top left of
+ * the text cell, which GDI turns with the text). Sampling from the device
+ * side leaves no holes. Windows turns the outlines of TrueType glyphs; the
+ * fonts here are bitmaps, so the letters are the level ones turned, close
+ * to Windows but not pixel for pixel. */
+static BOOL text_out_angled(HDC dc, const ween_strike *f, int x, int y,
+                            LPCWSTR text, int len, int angle)
+{
+    const ween_color none = 0x01000000; /* not a colour: no ink */
+    int w = ween_strike_text_width_w(f, text, len);
+    int h = f->cell_h ? f->cell_h : f->ascent - f->descent;
+    ween_surface s = { 0 };
+    if (w <= 0 || h <= 0)
+        return TRUE;
+    w += h; /* an italic slant reaches past the last advance */
+    if (!ween_surface_init(&s, w, h + 2))
+        return FALSE;
+    ween_surface_clear(&s, none);
+    ween_strike_draw_styled_w(f, &s, 0, 0, text, len,
+                              cr_to_px(dc->text_color),
+                              dc->font_obj->font_italic,
+                              dc->font_obj->font_underline);
+    double a = angle * 3.14159265358979323846 / 1800.0;
+    double c = cos(a), sn = sin(a);
+    int ox = dc->org_x + dc->vp_x + x, oy = dc->org_y + dc->vp_y + y;
+    /* The device box of the four corners of the level surface. */
+    double xs[4], ys[4];
+    int corners[4][2] = { { 0, 0 }, { s.w, 0 }, { 0, s.h }, { s.w, s.h } };
+    int x0 = ox, x1 = ox, y0 = oy, y1 = oy;
+    for (int i = 0; i < 4; i++) {
+        xs[i] = ox + corners[i][0] * c + corners[i][1] * sn;
+        ys[i] = oy - corners[i][0] * sn + corners[i][1] * c;
+        if ((int)floor(xs[i]) < x0)
+            x0 = (int)floor(xs[i]);
+        if ((int)ceil(xs[i]) > x1)
+            x1 = (int)ceil(xs[i]);
+        if ((int)floor(ys[i]) < y0)
+            y0 = (int)floor(ys[i]);
+        if ((int)ceil(ys[i]) > y1)
+            y1 = (int)ceil(ys[i]);
+    }
+    for (int py = y0; py <= y1; py++)
+        for (int px = x0; px <= x1; px++) {
+            double dx = px + 0.5 - ox, dy = py + 0.5 - oy;
+            double u = dx * c - dy * sn, v = dx * sn + dy * c;
+            int iu = (int)floor(u), iv = (int)floor(v);
+            if (iu < 0 || iv < 0 || iu >= s.w || iv >= s.h)
+                continue;
+            ween_color col = s.px[iv * s.w + iu];
+            if (col != none)
+                ween_surface_pixel(dc->s, px, py, col);
+        }
+    ween_surface_free(&s);
+    return TRUE;
+}
+
 BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len)
 {
     const ween_strike *f = dc_font(dc);
@@ -765,6 +824,9 @@ BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len)
                          dc->font_obj->font_escapement == 1800 ||
                          dc->font_obj->font_escapement == 2700))
         return text_out_turned(dc, f, x, y, text, len,
+                               dc->font_obj->font_escapement);
+    if (dc->font_obj && dc->font_obj->font_escapement != 0)
+        return text_out_angled(dc, f, x, y, text, len,
                                dc->font_obj->font_escapement);
     ween_strike_draw_styled_w(f, dc->s, dc->org_x + dc->vp_x + x,
                               dc->org_y + dc->vp_y + y, text, len,

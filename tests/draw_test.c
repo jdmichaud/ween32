@@ -10,6 +10,7 @@
 
 #define _POSIX_C_SOURCE 200112L
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -581,6 +582,76 @@ static void test_turned_text(void)
     DeleteDC(dc);
 }
 
+/* Text at any angle: each inked pixel, turned back about the reference
+ * point, falls on ink of the level text, and the text goes the way the
+ * angle says (counter-clockwise from the right, as lfEscapement). */
+static void test_angled_text(void)
+{
+    enum { W = 96, H = 96, X = 40, Y = 48 };
+    static int level[H][W];
+    HDC dc = scratch(W, H, NULL);
+    LOGFONTA lf = { 0 };
+    lf.lfHeight = -11;
+    strcpy(lf.lfFaceName, "Tahoma");
+    HFONT flat = CreateFontIndirectA(&lf);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    SelectObject(dc, flat);
+    fill_white(dc, W, H);
+    TextOutA(dc, X, Y, "Flat", 4);
+    int ink = 0;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            level[y][x] = GetPixel(dc, x, y) == RGB(0, 0, 0);
+            ink += level[y][x];
+        }
+    CHECK(ink > 0, "level text draws at 0");
+    static const int angles[] = { 0, 450, 900, -600 };
+    static const char *names[] = {
+        "escapement 0 is the level text",
+        "escapement 450 turns the text an eighth up about its point",
+        "escapement 900 reads upwards",
+        "escapement -600 turns it down, two thirds of a quarter",
+    };
+    for (int a = 0; a < 4; a++) {
+        lf.lfEscapement = angles[a];
+        HFONT turned = CreateFontIndirectA(&lf);
+        SelectObject(dc, turned);
+        fill_white(dc, W, H);
+        TextOutA(dc, X, Y, "Flat", 4);
+        double t = angles[a] * 3.14159265358979323846 / 1800.0;
+        int count = 0, on_level = 0;
+        double sum_u = 0, sum_v = 0;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                if (GetPixel(dc, x, y) != RGB(0, 0, 0))
+                    continue;
+                double dx = x + 0.5 - X, dy = y + 0.5 - Y;
+                double u = dx * cos(t) - dy * sin(t);
+                double v = dx * sin(t) + dy * cos(t);
+                int lx = X + (int)floor(u), ly = Y + (int)floor(v);
+                count++;
+                if (lx >= 0 && ly >= 0 && lx < W && ly < H && level[ly][lx])
+                    on_level++;
+                sum_u += dx;
+                sum_v += dy;
+            }
+        /* Turned, the ink keeps about its count, every pixel of it from
+         * the level ink, and its middle lies along the baseline turned. */
+        double mx = sum_u / count, my = sum_v / count;
+        double along = mx * cos(t) - my * sin(t);
+        int ok = count > ink * 7 / 10 && count < ink * 13 / 10 &&
+                 on_level == count && along > 4;
+        if (angles[a] == 0)
+            ok = ok && count == ink;
+        CHECK(ok, names[a]);
+        SelectObject(dc, flat);
+        DeleteObject(turned);
+    }
+    DeleteObject(flat);
+    DeleteDC(dc);
+}
+
 static void put16(unsigned char *p, unsigned v)
 {
     p[0] = (unsigned char)(v >> 8);
@@ -707,6 +778,7 @@ int main(void)
     test_pattern_brush();
     test_ctlcolor_scrollbar();
     test_turned_text();
+    test_angled_text();
     test_turned_widths();
     printf(g_failures ? "%d failure(s)\n" : "draw_test: all passed\n",
            g_failures);
