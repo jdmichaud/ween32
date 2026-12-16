@@ -4529,14 +4529,8 @@ static LRESULT CALLBACK rich_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         char *sel = rich_selected_text(e);
         if (!sel)
             return 0;
-        if (OpenClipboard(wnd)) {
-            EmptyClipboard();
-            SetClipboardData(CF_TEXT, sel); /* the clipboard owns it now */
-            CloseClipboard();
-        } else {
-            free(sel);
+        if (!ween_clipboard_put_text(wnd, sel))
             return 0;
-        }
         if (msg == WM_CUT && !(wnd->style & (WS_DISABLED | ES_READONLY))) {
             rich_remember(e);
             rich_delete_selection(wnd, e);

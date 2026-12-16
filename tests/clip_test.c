@@ -107,6 +107,47 @@ int main(void)
     CHECK(!OpenClipboard(w), "and only once at a time");
     CloseClipboard();
 
+    /* A text set as CF_UNICODETEXT is read back as both formats, and one set
+     * as CF_TEXT too: CF_TEXT in code page 1252, so "é" is the byte 0xE9 and
+     * a character outside it becomes '?'. */
+    {
+        static const WCHAR wide[] = {'c', 'a', 'f', 0xE9, '\t', 0x4E2D, 0};
+        WCHAR *block = GlobalAlloc(GMEM_FIXED, sizeof wide);
+        memcpy(block, wide, sizeof wide);
+        OpenClipboard(w);
+        EmptyClipboard();
+        CHECK(SetClipboardData(CF_UNICODETEXT, block) == block,
+              "a text goes on as CF_UNICODETEXT");
+        CloseClipboard();
+        CHECK(IsClipboardFormatAvailable(CF_UNICODETEXT) &&
+                  IsClipboardFormatAvailable(CF_TEXT),
+              "and is there in both formats");
+        OpenClipboard(w);
+        const WCHAR *back = GetClipboardData(CF_UNICODETEXT);
+        CHECK(back && memcmp(back, wide, sizeof wide) == 0,
+              "read back equal as CF_UNICODETEXT");
+        const char *ansi = GetClipboardData(CF_TEXT);
+        CHECK(ansi && strcmp(ansi, "caf\xE9\t?") == 0,
+              "and as CF_TEXT in code page 1252");
+        CloseClipboard();
+
+        char *text = GlobalAlloc(GMEM_FIXED, 6);
+        memcpy(text, "na\xEFve", 6);
+        OpenClipboard(w);
+        EmptyClipboard();
+        SetClipboardData(CF_TEXT, text);
+        const WCHAR *as_wide = GetClipboardData(CF_UNICODETEXT);
+        static const WCHAR naive[] = {'n', 'a', 0xEF, 'v', 'e', 0};
+        CHECK(as_wide && memcmp(as_wide, naive, sizeof naive) == 0,
+              "a text set as CF_TEXT is read as CF_UNICODETEXT");
+        CHECK(strcmp(GetClipboardData(CF_TEXT), "na\xEFve") == 0,
+              "and as CF_TEXT");
+        EmptyClipboard();
+        CloseClipboard();
+        CHECK(!IsClipboardFormatAvailable(CF_UNICODETEXT),
+              "emptied, neither format is there");
+    }
+
     /* Double-click in the middle of "two" selects that word and no more. */
     {
         const ween_strike *f = ween_gui_font();

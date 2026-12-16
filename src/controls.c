@@ -1747,14 +1747,8 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         char *sel = e ? edit_selected_text(wnd, e) : NULL;
         if (!sel)
             return 0;
-        if (OpenClipboard(wnd)) {
-            EmptyClipboard();
-            SetClipboardData(CF_TEXT, sel); /* the clipboard owns it now */
-            CloseClipboard();
-        } else {
-            free(sel);
+        if (!ween_clipboard_put_text(wnd, sel))
             return 0;
-        }
         if (msg == WM_CUT && !(wnd->style & (WS_DISABLED | ES_READONLY))) {
             edit_delete_selection(wnd, e);
             edit_changed(wnd);

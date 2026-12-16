@@ -3065,7 +3065,9 @@ BOOL GetCursorPos(POINT *pt);
  *
  * Open it, empty it, put something in, close it. The data belongs to the
  * clipboard once handed over — do not free it — and what GetClipboardData
- * returns stays valid until the next thing replaces it.
+ * returns stays valid until the next thing replaces it. A text is a block
+ * from GlobalAlloc, as on Windows; given as CF_TEXT or CF_UNICODETEXT, it can
+ * be read as either, CF_TEXT being in the ANSI code page (1252).
  *
  * WM_CUT/WM_COPY/WM_PASTE are what a control acts on; an EDIT also takes
  * Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+A directly. */

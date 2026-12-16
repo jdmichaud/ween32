@@ -757,6 +757,9 @@ void ween_controls_free(HWND w); /* per-class state, on destroy */
 /* Window text. Grows to fit whatever is stored; both return 0 only if the
  * allocation failed, and leave the old text intact when they do. */
 void ween_kill_timers_of(HWND w); /* a destroyed window's timers, on destroy */
+/* Puts `text`, a string from malloc that this frees, on the clipboard as
+ * CF_TEXT for `owner`: what an EDIT does at WM_COPY and WM_CUT. */
+BOOL ween_clipboard_put_text(HWND owner, char *text);
 void ween_dc_set_font(struct ween_dc *dc, const ween_strike *font);
 /* SelectObject's bitmap case, which only a memory DC has (draw.c). */
 HGDIOBJ ween_select_bitmap(HDC dc, HGDIOBJ obj);

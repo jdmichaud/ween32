@@ -2517,8 +2517,9 @@ static void fire_due_timers(void)
  * yet — that needs selection ownership and the round trip that goes with it —
  * so cut and paste work within an application and not yet between them. */
 
-static char *g_clipboard;   /* CF_TEXT, owned here */
-static HBITMAP g_clipboard_bitmap; /* CF_BITMAP, likewise */
+static HGLOBAL g_clipboard_text;    /* CF_TEXT, a GlobalAlloc block owned here */
+static HGLOBAL g_clipboard_unicode; /* CF_UNICODETEXT, likewise */
+static HBITMAP g_clipboard_bitmap;  /* CF_BITMAP, likewise */
 static HWND g_clipboard_owner;
 static int g_clipboard_open;
 
@@ -2539,12 +2540,19 @@ BOOL CloseClipboard(void)
     return TRUE;
 }
 
+static void clipboard_drop_text(void)
+{
+    GlobalFree(g_clipboard_text);
+    GlobalFree(g_clipboard_unicode);
+    g_clipboard_text = NULL;
+    g_clipboard_unicode = NULL;
+}
+
 BOOL EmptyClipboard(void)
 {
     if (!g_clipboard_open)
         return FALSE;
-    free(g_clipboard);
-    g_clipboard = NULL;
+    clipboard_drop_text();
     if (g_clipboard_bitmap) {
         DeleteObject(g_clipboard_bitmap);
         g_clipboard_bitmap = NULL;
@@ -2556,9 +2564,14 @@ HANDLE SetClipboardData(UINT format, HANDLE data)
 {
     if (!g_clipboard_open)
         return NULL;
-    if (format == CF_TEXT) {
-        free(g_clipboard);
-        g_clipboard = (char *)data; /* the clipboard owns it from here */
+    if (format == CF_TEXT || format == CF_UNICODETEXT) {
+        /* A text replaces the text in either format: the other is made from
+         * it when asked for. The clipboard owns the block from here. */
+        clipboard_drop_text();
+        if (format == CF_TEXT)
+            g_clipboard_text = data;
+        else
+            g_clipboard_unicode = data;
         return data;
     }
     if (format == CF_BITMAP) {
@@ -2572,12 +2585,43 @@ HANDLE SetClipboardData(UINT format, HANDLE data)
     return NULL;
 }
 
+/* The text in the format not given, made as Windows makes it: CF_TEXT is in
+ * the ANSI code page (1252 here), what it cannot hold becoming '?'. */
+static HGLOBAL clipboard_convert(UINT format)
+{
+    if (format == CF_UNICODETEXT && g_clipboard_text) {
+        const char *in = g_clipboard_text;
+        int n = MultiByteToWideChar(CP_ACP, 0, in, -1, NULL, 0);
+        WCHAR *out = GlobalAlloc(GMEM_FIXED, (size_t)n * sizeof(WCHAR));
+        if (out)
+            MultiByteToWideChar(CP_ACP, 0, in, -1, out, n);
+        return out;
+    }
+    if (format == CF_TEXT && g_clipboard_unicode) {
+        const WCHAR *in = g_clipboard_unicode;
+        int n = WideCharToMultiByte(CP_ACP, 0, in, -1, NULL, 0, NULL, NULL);
+        char *out = GlobalAlloc(GMEM_FIXED, (size_t)n);
+        if (out)
+            WideCharToMultiByte(CP_ACP, 0, in, -1, out, n, NULL, NULL);
+        return out;
+    }
+    return NULL;
+}
+
 HANDLE GetClipboardData(UINT format)
 {
     if (!g_clipboard_open)
         return NULL;
-    if (format == CF_TEXT)
-        return g_clipboard;
+    if (format == CF_TEXT) {
+        if (!g_clipboard_text)
+            g_clipboard_text = clipboard_convert(CF_TEXT);
+        return g_clipboard_text;
+    }
+    if (format == CF_UNICODETEXT) {
+        if (!g_clipboard_unicode)
+            g_clipboard_unicode = clipboard_convert(CF_UNICODETEXT);
+        return g_clipboard_unicode;
+    }
     if (format == CF_BITMAP)
         return g_clipboard_bitmap;
     return NULL;
@@ -2585,11 +2629,29 @@ HANDLE GetClipboardData(UINT format)
 
 BOOL IsClipboardFormatAvailable(UINT format)
 {
-    if (format == CF_TEXT)
-        return g_clipboard != NULL;
+    if (format == CF_TEXT || format == CF_UNICODETEXT)
+        return g_clipboard_text != NULL || g_clipboard_unicode != NULL;
     if (format == CF_BITMAP)
         return g_clipboard_bitmap != NULL;
     return FALSE;
+}
+
+BOOL ween_clipboard_put_text(HWND owner, char *text)
+{
+    size_t n = strlen(text) + 1;
+    HGLOBAL block = GlobalAlloc(GMEM_FIXED, n);
+    BOOL ok = FALSE;
+    if (block && OpenClipboard(owner)) {
+        memcpy(block, text, n);
+        EmptyClipboard();
+        SetClipboardData(CF_TEXT, block);
+        CloseClipboard();
+        ok = TRUE;
+    } else {
+        GlobalFree(block);
+    }
+    free(text);
+    return ok;
 }
 
 /* ---- messages ------------------------------------------------------------ */

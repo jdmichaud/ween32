@@ -233,7 +233,8 @@ the dotted focus rectangle. Accelerator tables
 (`CreateAcceleratorTableA`/`TranslateAcceleratorA`) and `WM_NEXTDLGCTL`.
 
 **The clipboard** — `OpenClipboard`/`EmptyClipboard`/`SetClipboardData`/
-`GetClipboardData`/`CloseClipboard` over `CF_TEXT`, with an EDIT taking
+`GetClipboardData`/`CloseClipboard` over `CF_TEXT` and `CF_UNICODETEXT` (each
+read as the other, in code page 1252) and `CF_BITMAP`, with an EDIT taking
 Ctrl+X/C/V/A and `WM_CUT`/`WM_COPY`/`WM_PASTE`, and a double click selecting
 the word under it. Within one process: sharing with other X clients still
 needs selection ownership.
