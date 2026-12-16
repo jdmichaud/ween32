@@ -851,6 +851,7 @@ typedef struct _selchange {
 #define UDS_SETBUDDYINT 0x0002
 #define UDS_ALIGNRIGHT 0x0004
 #define UDS_ALIGNLEFT 0x0008
+#define UDS_AUTOBUDDY 0x0010
 #define UDS_ARROWKEYS 0x0020
 #define UDS_NOTHOUSANDS 0x0080
 #define UDM_SETRANGE (WM_USER + 101)

@@ -7310,11 +7310,39 @@ static ween_updown *updown_of(HWND w)
     return w->ctl;
 }
 
-/* The arrow: three pixels over one, the way the machine draws it. */
-static void updown_arrow(ween_surface *s, int cx, int cy, int up)
+/* The arrow: three pixels over one, the way the machine draws it on the
+ * Offline Files page, whose buttons are seven high; on buttons eight high
+ * and fourteen wide or more it is five, three and one (Excel 2000's Format
+ * Cells, Alignment). `cy` is the top of the arrow. */
+static void updown_arrow(ween_surface *s, int cx, int cy, int up, int rows)
 {
-    ween_surface_fill(s, cx - 1, cy + (up ? 1 : 0), 3, 1, WEEN_BLACK);
-    ween_surface_fill(s, cx, cy + (up ? 0 : 1), 1, 1, WEEN_BLACK);
+    for (int i = 0; i < rows; i++) {
+        int half = up ? i : rows - 1 - i;
+        ween_surface_fill(s, cx - half, cy + i, 2 * half + 1, 1, WEEN_BLACK);
+    }
+}
+
+/* **UDS_ALIGNRIGHT puts the arrows inside the buddy's border**, against
+ * its right side and as high as its inside: where win32 shrinks the buddy
+ * and draws the border on round the pair, which looks the same. Sixteen
+ * wide when the control was made with no width (a dialog template gives
+ * 0, 0, 0, 0 with UDS_AUTOBUDDY). */
+static void updown_align(HWND wnd, ween_updown *u)
+{
+    RECT b;
+    POINT tl;
+    int width, edge;
+    if (!u || !u->buddy || !(wnd->style & UDS_ALIGNRIGHT) || !wnd->parent ||
+        u->buddy->parent != wnd->parent)
+        return;
+    GetWindowRect(u->buddy, &b);
+    tl.x = b.left;
+    tl.y = b.top;
+    ScreenToClient(wnd->parent, &tl);
+    edge = (u->buddy->ex_style & WS_EX_CLIENTEDGE) ? 2 : (u->buddy->style & WS_BORDER) ? 1 : 0;
+    width = wnd->w > 0 ? wnd->w : ween_ncm(16);
+    MoveWindow(wnd, tl.x + (b.right - b.left) - edge - width, tl.y + edge, width,
+               (b.bottom - b.top) - 2 * edge, TRUE);
 }
 
 static void updown_show(HWND wnd, ween_updown *u)
@@ -7358,6 +7386,14 @@ static LRESULT updown_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     ween_updown *u = updown_of(wnd);
     switch (msg) {
+    case WM_CREATE:
+        /* UDS_AUTOBUDDY: the window made just before is the buddy. */
+        if ((wnd->style & UDS_AUTOBUDDY) && wnd->parent) {
+            HWND prev = GetWindow(wnd, GW_HWNDPREV);
+            if (prev)
+                SendMessageA(wnd, UDM_SETBUDDY, (WPARAM)prev, 0);
+        }
+        return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         struct ween_wnd *top = ween_top_level(wnd);
@@ -7369,17 +7405,28 @@ static LRESULT updown_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         /* Two buttons of the same height with a row of face between them,
          * and a column of it against the field they stand in — which is what
          * the machine's pair has. */
-        half = (cr.bottom - 1) / 2;
+        /* An even height splits in two with no row between (Format
+         * Cells: 16 is 8 and 8). */
+        half = cr.bottom / 2;
         ween_surface_fill(&top->surface, ox, oy, cr.right, cr.bottom,
                           WEEN_FACE);
         for (int i = 0; i < 2; i++) {
             int y = i ? cr.bottom - half : 0, h = half;
             int down = u && u->pressed == i + 1;
-            ween_classic_bevel(&top->surface, ox + 1, oy + y, cr.right - 1, h,
+            int big = h >= 8 && cr.right >= 14;
+            int rows = big ? 3 : 2;
+            /* the bar of the down arrow sits a row lower than the up's
+             * point on the big ones; on the small, both at h/2 - 1 */
+            int at = big ? (h - rows + i) / 2 : h / 2 - 1;
+            /* the column against the field: a button made by the
+             * application itself keeps it, one inside its buddy fills the
+             * width */
+            int left = (u && u->buddy && (wnd->style & UDS_ALIGNRIGHT) && big) ? 0 : 1;
+            ween_classic_bevel(&top->surface, ox + left, oy + y, cr.right - left, h,
                                down);
             updown_arrow(&top->surface,
-                         ox + 1 + (cr.right - 1) / 2 + (down ? 1 : 0),
-                         oy + y + h / 2 - 1 + (down ? 1 : 0), !i);
+                         ox + left + (cr.right - left) / 2 + (down ? 1 : 0),
+                         oy + y + at + (down ? 1 : 0), !i, rows);
         }
         EndPaint(wnd, &ps);
         return 0;
@@ -7425,6 +7472,7 @@ static LRESULT updown_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         HWND was = u ? u->buddy : NULL;
         if (u)
             u->buddy = (HWND)wp;
+        updown_align(wnd, u);
         /* UDS_ALIGNRIGHT: the arrows stand inside the field's own border, so
          * the field keeps that much of its right side clear — which is what
          * puts the machine's "60" against them rather than under them. */

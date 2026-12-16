@@ -1004,6 +1004,27 @@ int main(void)
                 SendMessageA(tall, CB_ADDSTRING, 0, (LPARAM)name);
             }
             {
+                /* an up-down with UDS_AUTOBUDDY and UDS_ALIGNRIGHT, made
+                 * with no size, takes the field made before it and stands
+                 * inside its border on the right, 16 wide */
+                HWND field = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "0",
+                                             WS_CHILD | WS_VISIBLE, 20, 300, 45, 20, w,
+                                             NULL, NULL, NULL);
+                HWND spin = CreateWindowExA(0, UPDOWN_CLASSA, "",
+                                            WS_CHILD | WS_VISIBLE | UDS_AUTOBUDDY |
+                                                UDS_ALIGNRIGHT | UDS_SETBUDDYINT,
+                                            0, 0, 0, 0, w, NULL, NULL, NULL);
+                RECT f, sr;
+                GetWindowRect(field, &f);
+                GetWindowRect(spin, &sr);
+                CHECK((HWND)SendMessageA(spin, UDM_GETBUDDY, 0, 0) == field &&
+                          sr.right == f.right - 2 && sr.left == f.right - 18 &&
+                          sr.top == f.top + 2 && sr.bottom == f.bottom - 2,
+                      "an up-down made with UDS_AUTOBUDDY stands inside its field");
+                DestroyWindow(spin);
+                DestroyWindow(field);
+            }
+            {
                 /* moved to a new size, it stays closed and the height
                  * becomes the dropped one, as at creation */
                 RECT before, after;
