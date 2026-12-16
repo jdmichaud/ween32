@@ -124,6 +124,30 @@ int main(void)
         DestroyWindow(tall);
     }
 
+    /* LBS_DISABLENOSCROLL keeps the bar of a list with nothing to scroll,
+     * greyed: the up arrow is drawn in the shadow colour, not in black */
+    {
+        HWND few = CreateWindowExA(0, "LISTBOX", "",
+                                   WS_CHILD | WS_VISIBLE | WS_VSCROLL |
+                                       LBS_NOINTEGRALHEIGHT | LBS_DISABLENOSCROLL,
+                                   10, 0, 120, 100, host, NULL, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)few);
+        int ox, oy, black = 0, grey = 0;
+        SendMessageA(few, LB_ADDSTRING, 0, (LPARAM) "one");
+        InvalidateRect(few, NULL, TRUE);
+        UpdateWindow(few);
+        ween_client_origin(few, &ox, &oy);
+        for (int y = oy; y < oy + ween_scroll_metric(); y++)
+            for (int x = ox + 120 - ween_scroll_metric(); x < ox + 120; x++) {
+                ween_color px = top->surface.px[y * top->surface.w + x] & 0xFFFFFF;
+                black += px == 0;
+                grey += px == 0x808080;
+            }
+        CHECK(black == 0 && grey > 0,
+              "a bar kept with nothing to scroll has greyed arrows");
+        DestroyWindow(few);
+    }
+
     /* a button the parent draws: the whole of it, and its state */
     HWND button = CreateWindowExA(0, "BUTTON", "", WS_CHILD | WS_VISIBLE |
                                   BS_OWNERDRAW | WS_DISABLED, 140, 10, 24, 23,
