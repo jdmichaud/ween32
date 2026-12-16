@@ -518,6 +518,10 @@ pub const MEMORYSTATUS = extern struct {
     dwAvailVirtual: SIZE_T = 0,
 };
 pub extern fn GlobalMemoryStatus(status: *MEMORYSTATUS) callconv(.c) void;
+/// The login name of the user the process runs as (ADVAPI32). `size` is the
+/// room in characters and comes back as the length with the terminator, or,
+/// with FALSE, as the room needed.
+pub extern fn GetUserNameA(buffer: ?LPSTR, size: *DWORD) callconv(.c) BOOL;
 pub extern fn ClientToScreen(wnd: HWND, pt: *POINT) callconv(.c) BOOL;
 pub extern fn ScreenToClient(wnd: HWND, pt: *POINT) callconv(.c) BOOL;
 pub extern fn GetCursorPos(pt: *POINT) callconv(.c) BOOL;

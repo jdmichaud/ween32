@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pwd.h>
+#include <unistd.h>
 
 #include "../src/ween_internal.h"
 
@@ -189,6 +191,33 @@ int main(void)
         CHECK(ms.dwTotalPhys != 0xffffffffu,
               "a machine with more than four gigabytes is not reported as "
               "having four");
+    }
+
+    /* Who is logged in: the name of the account the process runs as, with
+     * the room it needs said back when the buffer is too small. */
+    {
+        char name[257];
+        DWORD size = sizeof name;
+        struct passwd *pw = getpwuid(geteuid());
+        const char *want = pw && *pw->pw_name ? pw->pw_name : getenv("USER");
+        BOOL got = GetUserNameA(name, &size);
+        if (want && *want) {
+            CHECK(got && strcmp(name, want) == 0,
+                  "GetUserNameA gives the login name of the process user");
+            CHECK(size == strlen(want) + 1,
+                  "and the length it wrote, the terminator counted");
+            DWORD small = 1;
+            char one[1] = {'x'};
+            CHECK(!GetUserNameA(one, &small) && small == strlen(want) + 1 &&
+                      one[0] == 'x',
+                  "a buffer too small is left alone and the room needed is "
+                  "said back");
+            small = 0;
+            CHECK(!GetUserNameA(NULL, &small) && small == strlen(want) + 1,
+                  "and no buffer at all asks for that room");
+        } else {
+            CHECK(!got, "with no name to give, GetUserNameA fails");
+        }
     }
 
     if (g_failures) {

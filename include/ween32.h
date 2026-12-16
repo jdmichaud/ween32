@@ -3042,6 +3042,12 @@ typedef struct {
     SIZE_T dwAvailVirtual;
 } MEMORYSTATUS, *LPMEMORYSTATUS;
 void GlobalMemoryStatus(LPMEMORYSTATUS status);
+/* The name the user logged in with, which a program shows as the person it
+ * is licensed to or used by. `*size` is the room in characters; it comes
+ * back as the length with the terminator, or, with FALSE, as the room
+ * needed when there was not enough (Windows also sets
+ * ERROR_INSUFFICIENT_BUFFER; there is no GetLastError here). ADVAPI32. */
+BOOL GetUserNameA(LPSTR buffer, DWORD *size);
 BOOL GetWindowRect(HWND wnd, LPRECT rect);
 HWND GetParent(HWND wnd);
 BOOL ClientToScreen(HWND wnd, POINT *pt);

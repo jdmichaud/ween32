@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pwd.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -622,6 +623,35 @@ void GlobalMemoryStatus(LPMEMORYSTATUS status)
             (DWORD)(100 - (avail > 0 ? avail * 100 / pages : 0));
     }
 #endif
+}
+
+/* Windows answers with the account of the thread's token. Here that is the
+ * effective user's entry in the password database, or USER, then LOGNAME,
+ * when there is none: a container may run as a uid nobody named. */
+BOOL GetUserNameA(LPSTR buffer, DWORD *size)
+{
+    char store[1024];
+    struct passwd entry, *found = NULL;
+    const char *name = NULL;
+    if (!size)
+        return FALSE;
+    if (getpwuid_r(geteuid(), &entry, store, sizeof store, &found) == 0 &&
+        found)
+        name = found->pw_name;
+    if (!name || !*name)
+        name = getenv("USER");
+    if (!name || !*name)
+        name = getenv("LOGNAME");
+    if (!name || !*name)
+        return FALSE;
+    DWORD need = (DWORD)strlen(name) + 1;
+    if (!buffer || *size < need) {
+        *size = need;
+        return FALSE;
+    }
+    memcpy(buffer, name, need);
+    *size = need;
+    return TRUE;
 }
 
 int GetSystemMetrics(int index)
