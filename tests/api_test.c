@@ -352,6 +352,24 @@ int main(void)
             CHECK(strcmp(what, "x") == 0,
                   "and typing lands in it without anything being clicked");
         }
+
+        /* A box put up over it and closed again: the keyboard comes back
+         * to the window, which is told, and puts it in its field again. A
+         * spreadsheet took no key after any of its dialogs closed until
+         * something was clicked. */
+        {
+            HWND box = CreateWindowExA(0, "EDIT", "", WS_POPUP | WS_VISIBLE,
+                                       10, 10, 80, 20, shown, NULL, NULL,
+                                       NULL);
+            SetFocus(box);
+            CHECK(GetFocus() == box, "a box over it takes the keyboard");
+            g_focus_msgs = 0;
+            DestroyWindow(box);
+            CHECK(g_focus_msgs == 1,
+                  "closing it sends WM_SETFOCUS to the window active again");
+            CHECK(GetFocus() == GetDlgItem(shown, ID_FIELD),
+                  "which puts the keyboard back in its field");
+        }
         DestroyWindow(shown);
     }
 

@@ -1065,8 +1065,19 @@ BOOL DestroyWindow(HWND wnd)
                 ween_damage_all(next);
         }
     }
-    if (g_focus == wnd)
-        g_focus = g_active;
+    if (g_focus == wnd) {
+        /* A box that closes hands the keyboard back to the window now
+         * active, which hears WM_SETFOCUS as on Windows, where activating
+         * it gives it the focus: that is where a program puts the keyboard
+         * back in the child it wants (a spreadsheet frame, in its grid).
+         * Not for a child: its top level is still the one being torn down,
+         * or still has the keyboard. */
+        if (!wnd->parent && g_active) {
+            g_focus = NULL;
+            SetFocus(g_active);
+        } else
+            g_focus = g_active;
+    }
     if (g_capture == wnd)
         g_capture = NULL;
     if (g_hot == wnd)

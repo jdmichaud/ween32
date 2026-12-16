@@ -145,8 +145,9 @@ void ween_draw_scrollbar_track(ween_surface *s, int x, int y, int w, int h,
         return;
     if (page > 0) {
         thumb = MulDiv(page, track, max - min + 1);
-        if (thumb < sz)
-            thumb = sz;
+        if (thumb < sz / 2) /* Windows 2000: 8 pixels at least, half an
+                               arrow (AutoCorrect's list of 915 pairs) */
+            thumb = sz / 2;
     }
     if (thumb >= track)
         return; /* no room for a thumb: the track stays bare, as in win32 */
@@ -188,8 +189,8 @@ static void sb_thumb(int len, const ween_sbstate *st, int *tpos, int *tsize)
     *tsize = sz;
     if (st->page > 0 && st->max > st->min) {
         *tsize = MulDiv(st->page, track, st->max - st->min + 1);
-        if (*tsize < sz)
-            *tsize = sz;
+        if (*tsize < sz / 2) /* as the thumb is drawn */
+            *tsize = sz / 2;
         if (*tsize > track)
             *tsize = track;
     }
