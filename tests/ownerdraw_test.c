@@ -155,6 +155,50 @@ int main(void)
         DestroyWindow(few);
     }
 
+    /* a disabled list with something to scroll greys its bar too: no black
+     * arrow, and no thumb */
+    {
+        HWND off = CreateWindowExA(0, "LISTBOX", "",
+                                   WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_DISABLED |
+                                       LBS_NOINTEGRALHEIGHT | LBS_DISABLENOSCROLL,
+                                   10, 0, 120, 40, host, NULL, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)off);
+        int ox, oy, black = 0;
+        for (int i = 0; i < 12; i++)
+            SendMessageA(off, LB_ADDSTRING, 0, (LPARAM) "item");
+        InvalidateRect(off, NULL, TRUE);
+        UpdateWindow(off);
+        ween_client_origin(off, &ox, &oy);
+        for (int y = oy; y < oy + 40; y++)
+            for (int x = ox + 120 - ween_scroll_metric(); x < ox + 120; x++)
+                black += (top->surface.px[y * top->surface.w + x] & 0xFFFFFF) == 0;
+        CHECK(black == 0, "a disabled list has its bar greyed");
+        DestroyWindow(off);
+    }
+
+    /* the third state of a check box: the face and white in a checkerboard
+     * inside the box, and a grey tick, no black one */
+    {
+        HWND box = CreateWindowExA(0, "BUTTON", "Strikethrough",
+                                   WS_CHILD | WS_VISIBLE | BS_AUTO3STATE,
+                                   20, 200, 120, 16, host, NULL, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)box);
+        int ox, oy, black = 0, white = 0, face = 0;
+        SendMessageA(box, BM_SETCHECK, BST_INDETERMINATE, 0);
+        UpdateWindow(box);
+        ween_client_origin(box, &ox, &oy);
+        for (int y = oy + 4; y < oy + 12; y++)
+            for (int x = ox + 2; x < ox + 10; x++) {
+                ween_color px = top->surface.px[y * top->surface.w + x] & 0xFFFFFF;
+                black += px == 0;
+                white += px == 0xFFFFFF;
+                face += px == 0xD4D0C8;
+            }
+        CHECK(black == 0 && white > 8 && face > 8,
+              "a check box in its third state is a grey checkerboard with a grey tick");
+        DestroyWindow(box);
+    }
+
     /* a disabled label is grey text, and no black (win32's static) */
     {
         HWND label = CreateWindowExA(0, "STATIC", "Indent:", WS_CHILD | WS_VISIBLE | WS_DISABLED,

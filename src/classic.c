@@ -405,6 +405,18 @@ void ween_classic_check(ween_surface *s, int x, int y, int w, int h, unsigned fl
     ween_surface_fill(s, in.left, in.top, in.right - in.left, in.bottom - in.top,
                       (flags & (DFCS_INACTIVE | DFCS_PUSHED)) ? WEEN_FACE
                                                              : WEEN_WINDOWBG);
+    /* The third state of a check box: the face and white in a checkerboard,
+     * white one pixel right of the top left, and the tick grey (Excel 2000,
+     * Strikethrough of Format Cells for a condition). */
+    int grey = (flags & 0x1f) == DFCS_BUTTON3STATE && (flags & DFCS_CHECKED);
+    if (grey && !(flags & (DFCS_INACTIVE | DFCS_PUSHED))) {
+        for (int py = in.top; py < in.bottom; py++)
+            for (int px = in.left; px < in.right; px++)
+                ween_surface_pixel(s, px, py,
+                                   ((px - in.left) + (py - in.top)) & 1
+                                       ? WEEN_WHITE
+                                       : WEEN_FACE);
+    }
     if (flags & DFCS_CHECKED) {
         /* Wine's six-point tick, in the adjusted interior. */
         int t3 = (in.bottom - in.top) / 3;
@@ -422,7 +434,8 @@ void ween_classic_check(ween_surface *s, int x, int y, int w, int h, unsigned fl
         pt[5].x = pt[2].x;
         pt[5].y = pt[2].y - t3;
         fill_polygon(s, pt, 6,
-                     (flags & DFCS_INACTIVE) ? WEEN_SHADOW : WEEN_BLACK);
+                     (flags & DFCS_INACTIVE) || grey ? WEEN_SHADOW
+                                                     : WEEN_BLACK);
     }
 }
 

@@ -2334,8 +2334,10 @@ static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     if (sb) {
         /* the range a click works in: the items, a page of them shown */
         int visible = (r.bottom - r.top) / ih;
-        /* kept by LBS_DISABLENOSCROLL with nothing to scroll: greyed */
-        int live = it && it->count > visible;
+        /* kept by LBS_DISABLENOSCROLL with nothing to scroll: greyed; and
+         * greyed, without its thumb, in a list that is disabled (Excel 2000,
+         * the Size list of Format Cells for a condition) */
+        int live = it && it->count > visible && !(wnd->style & WS_DISABLED);
         ween_draw_scrollbar(&top->surface, ox + width, oy, sb,
                             lb_bar_h(wnd, r.bottom - r.top), 1, live,
                             it ? it->top : 0, visible, 0,
