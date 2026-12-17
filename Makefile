@@ -37,7 +37,8 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/richedit_test tests/richdrag_test tests/caption_test \
         tests/damage_test tests/capture_test tests/peek_test tests/main_test \
         tests/resdata_test tests/addfont_test tests/unicode_test \
-        tests/maximize_test tests/ownerdraw_test tests/wmsize_test
+        tests/maximize_test tests/ownerdraw_test tests/wmsize_test \
+        tests/lists_test
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -88,6 +89,9 @@ tests/input_test: tests/input_test.c libween32.a
 
 tests/ownerdraw_test: tests/ownerdraw_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/ownerdraw_test.c libween32.a $(LIBS)
+
+tests/lists_test: tests/lists_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/lists_test.c libween32.a $(LIBS)
 
 tests/resize_test: tests/resize_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/resize_test.c libween32.a $(LIBS)

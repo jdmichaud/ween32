@@ -995,6 +995,9 @@ typedef struct tagTVHITTESTINFO {
 /* No heading strip: the columns are there but nothing names them, which is
  * what a list used as a plain roll of items wants. */
 #define LVS_NOCOLUMNHEADER 0x4000
+/* Headings that are names only: they cannot be pressed to sort, and they are
+ * drawn flat (a header without HDS_BUTTONS). */
+#define LVS_NOSORTHEADER 0x8000
 #define LVIF_TEXT 0x0001
 #define LVIF_IMAGE 0x0002
 #define LVIF_STATE 0x0008

@@ -2323,7 +2323,7 @@ static void paint_tree(struct ween_wnd *w)
 {
     struct ween_wnd *top = ween_top_level(w);
     RECT outer;
-    int ox, oy;
+    int ox, oy, org_x, org_y;
     RECT cr;
 
     if (!w->visible)
@@ -2342,6 +2342,11 @@ static void paint_tree(struct ween_wnd *w)
             return;
     }
 
+    org_x = top->surface.org_x;
+    org_y = top->surface.org_y;
+    /* the brush origin is the window's top-left, as a DC's is */
+    top->surface.org_x = w->parent ? ox - ween_border_width(w) : 0;
+    top->surface.org_y = w->parent ? oy - ween_border_width(w) : 0;
     if (w->parent) {
         /* the frame sits outside the client area: clip it to the window rect */
         int edge = ween_border_width(w);
@@ -2382,6 +2387,8 @@ static void paint_tree(struct ween_wnd *w)
         paint_tree(c);
     ween_surface_clip(&top->surface, outer.left, outer.top,
                       outer.right - outer.left, outer.bottom - outer.top);
+    top->surface.org_x = org_x;
+    top->surface.org_y = org_y;
 }
 
 static void flush_one(struct ween_wnd *top)

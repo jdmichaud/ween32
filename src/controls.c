@@ -2308,6 +2308,14 @@ static int combo_closed_h(HWND wnd)
     return row + 6;
 }
 
+/* Where a simple combo's list starts: under its field, which is as tall as
+ * a closed drop-down's. `probe/font.txt` reads the machine's Font style box,
+ * not drawn by its owner, at 378,188 with its ComboLBox at 378,209. */
+static int combo_simple_list_top(HWND wnd)
+{
+    return combo_closed_h(wnd);
+}
+
 /* One row of a list: the selection bar, then the text. */
 static void draw_item(HWND w, HDC dc, const char *text, int x, int y, int width,
                       int h, int selected)
@@ -2320,7 +2328,9 @@ static void draw_item(HWND w, HDC dc, const char *text, int x, int y, int width,
     if (selected)
         FillRect(dc, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
     SetTextColor(dc, GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
-    TextOutA(dc, x + 1, y, text, -1);
+    /* two in from the row's edge: the machine's (Office's Properties,
+     * Custom, its list of names), where wine starts it one in */
+    TextOutA(dc, x + 2, y, text, -1);
     (void)w;
 }
 
@@ -2677,6 +2687,8 @@ static int combo_owner_drew(HWND wnd, HDC dc, const RECT *item, int which,
 
 static void combo_items_draw(HWND cb, ween_surface *surface, int x, int y,
                              int w);
+static int combo_simple_scrolls(HWND wnd);
+static int combo_list_rows(HWND wnd);
 
 /* A drop-down list shows that it has the focus on its field, while its list
  * is closed: open, the focus is the list's to show. One that can be typed
@@ -2703,6 +2715,8 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     if (combo_simple(wnd)) {
         RECT cr, box;
         int field = combo_closed_h(wnd);
+        int list = combo_simple_list_top(wnd);
+        int bar = combo_simple_scrolls(wnd) ? ween_scroll_metric() : 0;
         GetClientRect(wnd, &cr);
         FillRect(dc, &cr, GetSysColorBrush(COLOR_BTNFACE));
         box = cr;
@@ -2714,15 +2728,28 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         box.bottom -= 2;
         FillRect(dc, &box, GetSysColorBrush(COLOR_WINDOW));
         box = cr;
-        box.top = field;
+        box.top = list;
         DrawEdge(dc, &box, EDGE_SUNKEN, BF_RECT);
         box.left += 2;
         box.top += 2;
         box.right -= 2;
         box.bottom -= 2;
         FillRect(dc, &box, GetSysColorBrush(COLOR_WINDOW));
-        combo_items_draw(wnd, &top->surface, ox + 2, oy + field + 2,
-                         cr.right - 4);
+        combo_items_draw(wnd, &top->surface, ox + 2, oy + list + 2,
+                         cr.right - 4 - bar);
+        if (bar) {
+            /* a list with more than it shows has its bar inside its frame,
+             * down the whole of its rows. The list is a window of its own
+             * in win32 (ComboLBox), and its bar is patterned from its
+             * corner. */
+            int org_y = top->surface.org_y;
+            top->surface.org_y = oy + list;
+            ween_draw_scrollbar(&top->surface, ox + cr.right - 2 - bar,
+                                oy + list + 2, bar, cr.bottom - list - 4, 1, 1,
+                                it ? it->top : 0, combo_list_rows(wnd), 0,
+                                (it ? it->count : 1) - 1);
+            top->surface.org_y = org_y;
+        }
         return;
     }
     FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
@@ -2767,8 +2794,10 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
             tx = 1 + WEEN_CBEX_IMAGE + 4;
         }
         {
-            /* the line sits in the middle of what the box has room for,
-             * which is where the machine's has it */
+            /* The line sits in the middle of what the box has room for
+             * less its bottom row, which is where the machine's has it:
+             * two rows down in Excel's 22-pixel boxes, one in the 21 of
+             * Office's Properties, Custom (Type). */
             const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
             /* the line the letters sit on, not the strike's own cell, which
              * for a bitmap face is a row taller */
@@ -2780,8 +2809,8 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
              * with the focus rectangle round it (Excel's Conditional
              * Formatting, its first box focused as the dialog opens). */
             if (focus) {
-                RECT bar = {0, (c.bottom - cell) / 2, c.right - btn,
-                            (c.bottom - cell) / 2 + cell};
+                RECT bar = {0, (c.bottom - 1 - cell) / 2, c.right - btn,
+                            (c.bottom - 1 - cell) / 2 + cell};
                 FillRect(dc, &bar, GetSysColorBrush(COLOR_HIGHLIGHT));
                 SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
                 SetBkColor(dc, GetSysColor(COLOR_HIGHLIGHT));
@@ -2790,7 +2819,7 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
                 return;
             }
             SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
-            TextOutA(dc, tx, (c.bottom - cell) / 2, it->item[it->cursel], -1);
+            TextOutA(dc, tx, (c.bottom - 1 - cell) / 2, it->item[it->cursel], -1);
         }
     }
 }
@@ -2818,7 +2847,7 @@ static int combo_list_rows(HWND wnd)
          * control has now, since a bar or a dialog lays it out afterwards.
          * A simple combo never shrank, so its own height is the one to take
          * the field's band out of. */
-        int room = combo_simple(wnd) ? wnd->h - combo_closed_h(wnd) - 2
+        int room = combo_simple(wnd) ? wnd->h - combo_simple_list_top(wnd) - 4
                                      : it->drop_h - wnd->h - 2;
         if (room >= ih)
             want = room / ih;
@@ -2833,6 +2862,13 @@ static int combo_list_scrolls(HWND wnd)
 {
     ween_items *it = wnd->ctl;
     return it && it->count > combo_list_rows(wnd);
+}
+
+/* The same of a simple combo's list, which has a bar only with WS_VSCROLL. */
+static int combo_simple_scrolls(HWND wnd)
+{
+    return combo_simple(wnd) && (wnd->style & WS_VSCROLL) &&
+           combo_list_scrolls(wnd);
 }
 
 static int combo_list_height(HWND wnd)
@@ -3333,6 +3369,55 @@ static void combo_end_edit(HWND wnd, ween_items *it, int why, int sel)
 /* What the field shows: the item that is picked, as text. */
 static HWND combo_edit(HWND wnd);
 
+/* **A press on a simple combo**: on its field, the field takes the
+ * keyboard; on its list's bar, the list scrolls; on a row, that row is
+ * chosen and shown in the field, and the owner is told the choice changed,
+ * as a click in a list box tells it. The field keeps the keyboard. */
+static void combo_simple_press(HWND wnd, int x, int y)
+{
+    ween_items *it = items_of(wnd);
+    int list = combo_simple_list_top(wnd), ih = item_height(wnd);
+    RECT cr;
+    if (!it)
+        return;
+    GetClientRect(wnd, &cr);
+    if (it->edit) {
+        SetFocus(it->edit);
+    } else {
+        SetFocus(wnd);
+    }
+    if (y < list + 2 || y >= cr.bottom - 2 || x < 2 || x >= cr.right - 2) {
+        if (it->edit && y < list)
+            SendMessageA(it->edit, EM_SETSEL, 0, -1);
+        return;
+    }
+    if (combo_simple_scrolls(wnd) && x >= cr.right - 2 - ween_scroll_metric()) {
+        ween_sbstate st = { it->top, 0, it->count - 1, combo_list_rows(wnd),
+                            1 };
+        int grab;
+        int pos = ween_sb_click(y - list - 2, cr.bottom - list - 4, &st, &grab);
+        it->top = ween_sb_clamp(pos, &st);
+        it->sb_grab = grab;
+        it->sb_press = 1;
+        combo_damage(wnd);
+        SetCapture(wnd);
+        return;
+    }
+    {
+        int at = it->top + (y - list - 2) / (ih ? ih : 1);
+        if (at < 0 || at >= it->count)
+            return;
+        it->cursel = at;
+        combo_show_sel(wnd, it);
+        if (it->edit)
+            SendMessageA(it->edit, EM_SETSEL, 0, -1);
+        combo_damage(wnd);
+        if (wnd->parent)
+            SendMessageA(wnd->parent, WM_COMMAND,
+                         MAKEWPARAM((WORD)wnd->id, CBN_SELCHANGE), (LPARAM)wnd);
+    }
+}
+
 static void combo_show_sel(HWND wnd, ween_items *it)
 {
     const char *t;
@@ -3512,6 +3597,10 @@ static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         int ox, oy, px, py, pw, ph;
         int sy, ih = item_height(wnd);
         it = items_of(wnd);
+        if (combo_simple(wnd)) {
+            combo_simple_press(wnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            return 0;
+        }
         if (it && it->edit && g_dropped != wnd) {
             /* Only the button drops the list: a press in the field is the
              * field's, and it takes everything in it — which is what clicking
@@ -3601,9 +3690,25 @@ static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
          * you dragged, and a plain click-then-move left the highlight stuck
          * on whatever was selected. Moves reach here past everything else
          * because the list is what ween_popup_hit answers with. */
+        it = items_of(wnd);
+        if (combo_simple(wnd) && it && it->sb_grab >= 0 &&
+            GetCapture() == wnd) {
+            /* the thumb of a simple combo's own list, followed */
+            int list = combo_simple_list_top(wnd);
+            ween_sbstate st = { it->top, 0, it->count - 1,
+                                combo_list_rows(wnd), 1 };
+            int top = ween_sb_clamp(
+                ween_sb_drag(GET_Y_LPARAM(lp) - list - 2,
+                             wnd->h - list - 4, &st, it->sb_grab),
+                &st);
+            if (top != it->top) {
+                it->top = top;
+                combo_damage(wnd);
+            }
+            return 0;
+        }
         if (g_dropped != wnd)
             return 0;
-        it = items_of(wnd);
         ween_client_origin(wnd, &ox, &oy);
         combo_list_rect(wnd, &px, &py, &pw, &ph);
         sy = oy + GET_Y_LPARAM(lp) - py - 1;
@@ -3646,9 +3751,14 @@ static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
          * away is heard wherever it lands. */
         if (GetCapture() == wnd && g_dropped != wnd)
             ReleaseCapture();
+        it = items_of(wnd);
+        if (combo_simple(wnd) && it) {
+            it->sb_grab = -1;
+            it->sb_press = 0;
+            return 0;
+        }
         if (g_dropped != wnd)
             return 0;
-        it = items_of(wnd);
         if (it && it->sb_press) { /* the bar's, not the list's: no choice made */
             it->sb_grab = -1;
             it->sb_press = 0;
@@ -5799,15 +5909,35 @@ static const char *fit_text(const ween_strike *f, const char *text, int avail,
  * machine's shows it, and in this colour. */
 #define WEEN_LV_DROPMARK WEEN_RGBX(64, 64, 191)
 
+/* **A heading that cannot be pressed is flat**: the face, with an etched
+ * line down its right and along its bottom, which is how a header without
+ * HDS_BUTTONS draws its items (wine's HEADER_DrawItem, and Office's
+ * Properties, Custom, whose list has LVS_NOSORTHEADER). The width past the
+ * last heading is the face with the same bottom line. */
+static void lv_flat_heading(ween_surface *s, int x, int y, int w, int h,
+                            int right)
+{
+    ween_surface_fill(s, x, y, w, h, WEEN_FACE);
+    ween_surface_fill(s, x, y + h - 1, w, 1, WEEN_WHITE);
+    ween_surface_fill(s, x, y + h - 2, w - (right ? 1 : 0), 1, WEEN_SHADOW);
+    if (right) {
+        ween_surface_fill(s, x + w - 1, y, 1, h, WEEN_WHITE);
+        ween_surface_fill(s, x + w - 2, y, 1, h - 1, WEEN_SHADOW);
+    }
+}
+
 /* One heading, in its own place or wherever it is being carried to. */
 static void lv_draw_heading(ween_surface *s, const ween_strike *f,
                             const ween_list *l, int c, int cx, int oy,
-                            int down)
+                            int down, int flat)
 {
     char buf[256];
-    ween_classic_edge(s, cx, oy, l->width[c], WEEN_LV_HEADER_H,
-                      down ? EDGE_SUNKEN : EDGE_RAISED,
-                      BF_RECT | BF_SOFT | BF_MIDDLE, NULL);
+    if (flat)
+        lv_flat_heading(s, cx, oy, l->width[c], WEEN_LV_HEADER_H, 1);
+    else
+        ween_classic_edge(s, cx, oy, l->width[c], WEEN_LV_HEADER_H,
+                          down ? EDGE_SUNKEN : EDGE_RAISED,
+                          BF_RECT | BF_SOFT | BF_MIDDLE, NULL);
     if (f && l->col[c]) {
         int len, th = f->ascent - f->descent;
         int sorted = (l->fmt[c] & (HDF_SORTUP | HDF_SORTDOWN)) != 0;
@@ -6237,9 +6367,13 @@ static void listview_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     x = 0;
     for (int c = 0; lv_header_h(wnd) && c < l->ncol; c++) {
         lv_draw_heading(&top->surface, f, l, c, ox + x - sx, oy,
-                        c == l->pressed);
+                        c == l->pressed, (wnd->style & LVS_NOSORTHEADER) != 0);
         x += l->width[c];
     }
+    if (lv_header_h(wnd) && (wnd->style & LVS_NOSORTHEADER) &&
+        x - sx < g.view_w)
+        lv_flat_heading(&top->surface, ox + x - sx, oy, g.view_w - (x - sx),
+                        WEEN_LV_HEADER_H, 0);
     /* A heading being carried to another place: where it would land, and the
      * heading itself under the pointer. Both are the machine's — a two-pixel
      * blue bar at the boundary it would go to, and the heading drawn again
@@ -6248,7 +6382,8 @@ static void listview_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         int edge = 0, gx = ox + l->drag_x - sx - l->drag_grab;
         for (int c = 0; c < l->drop_at && c < l->ncol; c++)
             edge += l->width[c];
-        lv_draw_heading(&top->surface, f, l, l->drag_col, gx, oy, 0);
+        lv_draw_heading(&top->surface, f, l, l->drag_col, gx, oy, 0,
+                        (wnd->style & LVS_NOSORTHEADER) != 0);
         lv_shade_rect(&top->surface, gx, oy, l->width[l->drag_col],
                       WEEN_LV_HEADER_H);
         ween_surface_fill(&top->surface, ox + edge - sx + 1, oy, 2,
@@ -6710,7 +6845,10 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             }
         }
         /* a press on the header: it goes down, and the app hears about it on
-         * the release, which is how a column is sorted */
+         * the release, which is how a column is sorted -- unless the headings
+         * are names only */
+        if (my < lv_header_h(wnd) && (wnd->style & LVS_NOSORTHEADER))
+            return 0;
         if (my < lv_header_h(wnd)) {
             int x = 0;
             for (int c = 0; c < l->ncol; c++) {

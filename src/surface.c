@@ -18,6 +18,8 @@ int ween_surface_init(ween_surface *s, int w, int h)
     s->cap = (long)w * (long)h;
     s->w = w;
     s->h = h;
+    s->org_x = 0;
+    s->org_y = 0;
     ween_surface_clip(s, 0, 0, w, h);
     return 1;
 }

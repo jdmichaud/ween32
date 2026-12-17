@@ -25,6 +25,9 @@ typedef struct {
     int w, h;
     /* the clip rectangle every primitive draws through */
     int clip_x, clip_y, clip_r, clip_b;
+    /* The brush origin: where a pattern starts, as a DC's is the top-left
+     * of its window. The window being painted sets it. */
+    int org_x, org_y;
     /* How many pixels the buffer really holds. A window being dragged by its
      * corner is resized sixty times a second, and asking the system for a new
      * four-megabyte block each time is most of what that costs. */
