@@ -1048,7 +1048,7 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
         rect->right > rect->left && tw > rect->right - rect->left) {
         int avail = rect->right - rect->left;
         int step = f->ascent - f->descent > 0 ? f->ascent - f->descent : th;
-        int at = 0, line = 0;
+        int at = 0, line = 0, widest = 0;
         RECT one = *rect;
         while (at < len) {
             int take = 0, last_space = -1, i;
@@ -1067,6 +1067,11 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
                                        : (i > at ? i - at : 1);
             one.top = rect->top + line * step;
             one.bottom = one.top + th;
+            {
+                int lw = ween_strike_text_width_w(f, text + at, take);
+                if (lw > widest)
+                    widest = lw;
+            }
             if (!(format & DT_CALCRECT))
                 DrawTextW(dc, text + at, take, &one,
                           (format & ~DT_WORDBREAK) | DT_SINGLELINE |
@@ -1076,9 +1081,19 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
                 at++;
             line++;
         }
-        if (format & DT_CALCRECT)
+        if (format & DT_CALCRECT) {
+            rect->right = rect->left + widest;
             rect->bottom = rect->top + line * step;
+        }
         return line * step;
+    }
+
+    /* Asked only for the size: as win32, nothing is drawn, and the rectangle
+     * keeps its top left corner and takes the text's width and height. */
+    if (format & DT_CALCRECT) {
+        rect->right = rect->left + tw;
+        rect->bottom = rect->top + th;
+        return th;
     }
 
     LONG x = rect->left;

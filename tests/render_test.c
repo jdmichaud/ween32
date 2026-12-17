@@ -175,6 +175,42 @@ static void test_xft_dpi_parser(void)
     CHECK(ween_parse_xft_dpi("") == 0, "empty resources yield no dpi");
 }
 
+/* DT_CALCRECT measures and draws nothing: one line keeps the corner and
+ * takes the text's width and height; a paragraph broken into lines takes
+ * its widest line and the height of all of them. */
+static void test_drawtext_calcrect(void)
+{
+    ween_surface s;
+    struct ween_dc dc;
+    RECT r = { 4, 4, 200, 30 };
+    int drawn = 0;
+
+    ween_surface_init(&s, 200, 40);
+    memset(&dc, 0, sizeof(dc));
+    dc.s = &s;
+    dc.clip_w = s.w;
+    dc.clip_h = s.h;
+    dc.text_color = RGB(0, 0, 0);
+    ween_surface_clear(&s, WEEN_WHITE);
+    int h = DrawTextA(&dc, "Width", -1, &r, DT_CALCRECT | DT_SINGLELINE);
+    for (int i = 0; i < s.w * s.h; i++)
+        if ((s.px[i] & 0xffffff) != WEEN_WHITE)
+            drawn++;
+    CHECK(drawn == 0, "DT_CALCRECT draws nothing");
+    CHECK(r.left == 4 && r.top == 4 && r.bottom == 4 + h && h > 0,
+          "DT_CALCRECT keeps the corner and gives the line's height");
+    SIZE size = { 0, 0 };
+    GetTextExtentPoint32A(&dc, "Width", 5, &size);
+    CHECK(r.right - r.left == size.cx && size.cx > 0,
+          "DT_CALCRECT gives the text's width");
+
+    RECT p = { 0, 0, 40, 0 };
+    int ph = DrawTextA(&dc, "one two three", -1, &p, DT_CALCRECT | DT_WORDBREAK);
+    CHECK(ph > h && p.bottom == ph, "a broken paragraph is the height of its lines");
+    CHECK(p.right > 0 && p.right <= 40, "and as wide as its widest line");
+    ween_surface_free(&s);
+}
+
 int main(void)
 {
     /* Pin the dpi: these tests assert 96-dpi pixels and must not pick up the
@@ -183,6 +219,7 @@ int main(void)
 
     test_classic_dialog();
     test_drawtext_clips();
+    test_drawtext_calcrect();
     test_text();
     test_marlett();
     test_dialog_units();
