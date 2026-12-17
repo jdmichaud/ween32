@@ -2068,7 +2068,21 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (e)
             e->caret = e->anchor = e->first_visible = 0;
         InvalidateRect(wnd, NULL, FALSE);
-        return DefWindowProcA(wnd, msg, wp, lp);
+        {
+            /* **A field given new text tells its parent**, as one typed
+             * in does -- win32's single-line EDIT sends EN_CHANGE after
+             * WM_SETTEXT, a multi-line one does not -- and it is no
+             * longer modified: the text is the program's, not the
+             * user's. */
+            LRESULT r = DefWindowProcA(wnd, msg, wp, lp);
+            if (e)
+                e->modified = 0;
+            if (!(wnd->style & ES_MULTILINE) && wnd->parent)
+                SendMessageA(wnd->parent, WM_COMMAND,
+                             MAKEWPARAM((WORD)wnd->id, EN_CHANGE),
+                             (LPARAM)wnd);
+            return r;
+        }
     default:
         return DefWindowProcA(wnd, msg, wp, lp);
     }

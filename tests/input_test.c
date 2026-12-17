@@ -259,6 +259,8 @@ int main(void)
     GetWindowTextA(g_edit, text, sizeof text);
     CHECK(strcmp(text, "abcd") == 0, "typing and backspace edited the text");
 
+    CHECK(g_edit_changed == 3, "each edit sent EN_CHANGE");
+
     /* Window text is not capped: it used to stop at 128 bytes, silently. */
     {
         char big[4000];
@@ -271,7 +273,11 @@ int main(void)
               "and comes back whole, not truncated");
         SetWindowTextA(g_edit, "abcd");
     }
-    CHECK(g_edit_changed == 3, "each edit sent EN_CHANGE");
+    CHECK(g_edit_changed == 5,
+          "and each SetWindowText one more, as win32's single-line EDIT "
+          "does");
+    CHECK(SendMessageA(g_edit, EM_GETMODIFY, 0, 0) == 0,
+          "and the text set is not the user's: EM_GETMODIFY is FALSE");
 
     CHECK(SendMessageA(g_check, BM_GETCHECK, 0, 0) == BST_CHECKED,
           "clicking the check box checked it");
