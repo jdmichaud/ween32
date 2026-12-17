@@ -25,6 +25,7 @@ static int g_failures = 0;
 enum { ID_LIST = 100, ID_BUTTON };
 
 static int g_drawn, g_selected_drawn, g_bad_type, g_static_drawn;
+static int g_focus_drawn = -1;
 static RECT g_static;
 static RECT g_second;
 static RECT g_button;
@@ -51,6 +52,8 @@ static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         g_drawn++;
         if (di->itemState & ODS_SELECTED)
             g_selected_drawn = (int)di->itemID;
+        if (di->itemState & ODS_FOCUS)
+            g_focus_drawn = (int)di->itemID;
         if (di->itemID == 1)
             g_second = di->rcItem;
         return TRUE;
@@ -93,6 +96,22 @@ int main(void)
           "a row is as high as LB_SETITEMHEIGHT and as wide as the box");
     CHECK(SendMessageA(list, LB_GETITEMHEIGHT, 0, 0) == 16,
           "the height asked for is the height kept");
+
+    /* with the focus and nothing chosen, the first row has the focus
+     * rectangle (Excel's Paste Name as it opens) */
+    SendMessageA(list, LB_SETCURSEL, (WPARAM)-1, 0);
+    SetFocus(list);
+    g_focus_drawn = -1;
+    g_selected_drawn = -1;
+    InvalidateRect(list, NULL, TRUE);
+    UpdateWindow(list);
+    CHECK(g_focus_drawn == 0 && g_selected_drawn == -1,
+          "a list with nothing chosen has its focus on its first row");
+    SendMessageA(list, LB_SETCURSEL, 2, 0);
+    g_focus_drawn = -1;
+    InvalidateRect(list, NULL, TRUE);
+    UpdateWindow(list);
+    CHECK(g_focus_drawn == 2, "and on the chosen row once one is chosen");
 
     /* 24 rows of 14 in a box 210 high: the thumb is 15/24 of the track,
      * as Office's Customize list shows it (178 px of track, 111 of thumb) */

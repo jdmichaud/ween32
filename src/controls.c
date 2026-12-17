@@ -2361,7 +2361,7 @@ static int lb_bar_h(HWND wnd, int client_h)
  * wants. The rows are as high as LB_SETITEMHEIGHT says; WM_MEASUREITEM is not
  * sent, so a program sets the height after making the box. */
 static int lb_owner_drew(HWND wnd, HDC dc, int i, int y, int width, int h,
-                         int selected)
+                         int selected, int caret)
 {
     DRAWITEMSTRUCT di;
     if (!(wnd->style & LBS_OWNERDRAWFIXED) || !wnd->parent)
@@ -2371,8 +2371,11 @@ static int lb_owner_drew(HWND wnd, HDC dc, int i, int y, int width, int h,
     di.CtlID = (UINT)wnd->id;
     di.itemID = (UINT)i;
     di.itemAction = ODA_DRAWENTIRE;
+    /* the focus goes with the caret item, chosen or not: win32 puts the
+     * focus rectangle on the first row of a list that has the focus and
+     * nothing chosen (Excel's Paste Name, menu-insert-name-paste.png) */
     di.itemState = (selected ? ODS_SELECTED : 0) |
-                   (selected && GetFocus() == wnd ? ODS_FOCUS : 0);
+                   (caret && GetFocus() == wnd ? ODS_FOCUS : 0);
     di.hwndItem = wnd;
     di.hDC = dc;
     di.rcItem.left = 0;
@@ -2399,7 +2402,8 @@ static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         int y = (i - it->top) * ih;
         if (y + ih <= 0 || y >= r.bottom)
             continue;
-        if (lb_owner_drew(wnd, dc, i, y, width, ih, i == it->cursel))
+        if (lb_owner_drew(wnd, dc, i, y, width, ih, i == it->cursel,
+                          i == (it->cursel >= 0 ? it->cursel : 0)))
             continue;
         draw_item(wnd, dc, it->item[i], 0, y, width, ih, i == it->cursel);
     }
