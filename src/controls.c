@@ -2175,6 +2175,8 @@ typedef struct {
     int field_h; /* combo box: the field's height when CB_SETITEMHEIGHT gave
                   * one with -1, 0 for the rows' */
     char was[260]; /* and what was in it when the typing started */
+    unsigned char *picked; /* list box with LBS_MULTIPLESEL: each row on or
+                            * off; `cursel` is then the caret */
 } ween_items;
 
 static ween_items *items_of(HWND w)
@@ -2202,15 +2204,22 @@ static int items_add(HWND w, const char *text)
         char **p = realloc(it->item, (size_t)cap * sizeof(*p));
         int *img = realloc(it->image, (size_t)cap * sizeof(*img));
         int *ind = realloc(it->indent, (size_t)cap * sizeof(*ind));
-        if (!p || !img || !ind)
+        unsigned char *pk = realloc(it->picked, (size_t)cap);
+        if (p)
+            it->item = p;
+        if (img)
+            it->image = img;
+        if (ind)
+            it->indent = ind;
+        if (pk)
+            it->picked = pk;
+        if (!p || !img || !ind || !pk)
             return -1;
-        it->item = p;
-        it->image = img;
-        it->indent = ind;
         it->cap = cap;
     }
     it->image[it->count] = -1;
     it->indent[it->count] = 0;
+    it->picked[it->count] = 0;
     {   /* strdup is not C99 */
         const char *src = text ? text : "";
         size_t n = strlen(src) + 1;
@@ -2236,6 +2245,7 @@ static void items_free(void *p)
     free(it->edge);
     free(it->image);
     free(it->indent);
+    free(it->picked);
     free(it);
 }
 
@@ -2387,6 +2397,23 @@ static int lb_owner_drew(HWND wnd, HDC dc, int i, int y, int width, int h,
     return 1;
 }
 
+/* Whether row `i` is chosen: the one selected row, or in a list of
+ * LBS_MULTIPLESEL, each row turned on. */
+static int lb_chosen(HWND wnd, const ween_items *it, int i)
+{
+    if (wnd->style & LBS_MULTIPLESEL)
+        return it->picked && i >= 0 && i < it->count && it->picked[i];
+    return i == it->cursel;
+}
+
+/* Turns row `i` of a multiple-selection list on or off (-1: every row). */
+static void lb_pick(ween_items *it, int i, int on)
+{
+    for (int k = 0; k < it->count; k++)
+        if (i < 0 || k == i)
+            it->picked[k] = (unsigned char)(on != 0);
+}
+
 static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
 {
     ween_items *it = items_of(wnd);
@@ -2402,10 +2429,11 @@ static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         int y = (i - it->top) * ih;
         if (y + ih <= 0 || y >= r.bottom)
             continue;
-        if (lb_owner_drew(wnd, dc, i, y, width, ih, i == it->cursel,
+        if (lb_owner_drew(wnd, dc, i, y, width, ih, lb_chosen(wnd, it, i),
                           i == (it->cursel >= 0 ? it->cursel : 0)))
             continue;
-        draw_item(wnd, dc, it->item[i], 0, y, width, ih, i == it->cursel);
+        draw_item(wnd, dc, it->item[i], 0, y, width, ih,
+                  lb_chosen(wnd, it, i));
     }
     if (sb) {
         /* the range a click works in: the items, a page of them shown */
@@ -2494,6 +2522,8 @@ static LRESULT listbox_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         i = (it ? it->top : 0) + GET_Y_LPARAM(lp) / (ih ? ih : 1);
         if (it && i >= 0 && i < it->count && GET_X_LPARAM(lp) < cr.right) {
             it->cursel = i;
+            if (wnd->style & LBS_MULTIPLESEL)
+                lb_pick(it, i, !it->picked[i]);
             InvalidateRect(wnd, NULL, FALSE);
             if (wnd->parent)
                 SendMessageA(wnd->parent, WM_COMMAND,
@@ -2552,11 +2582,24 @@ static LRESULT listbox_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 else if (next >= it->top + visible)
                     it->top = next - visible + 1;
                 InvalidateRect(wnd, NULL, FALSE);
-                if (wnd->parent)
+                /* a multiple-selection list moves its caret only */
+                if (wnd->parent && !(wnd->style & LBS_MULTIPLESEL))
                     SendMessageA(wnd->parent, WM_COMMAND,
                                  MAKEWPARAM((WORD)wnd->id, LBN_SELCHANGE),
                                  (LPARAM)wnd);
             }
+            return 0;
+        }
+        if (it && wp == VK_SPACE && (wnd->style & LBS_MULTIPLESEL) &&
+            it->count > 0) {
+            int i = it->cursel >= 0 ? it->cursel : 0;
+            it->cursel = i;
+            lb_pick(it, i, !it->picked[i]);
+            InvalidateRect(wnd, NULL, FALSE);
+            if (wnd->parent)
+                SendMessageA(wnd->parent, WM_COMMAND,
+                             MAKEWPARAM((WORD)wnd->id, LBN_SELCHANGE),
+                             (LPARAM)wnd);
             return 0;
         }
         return DefWindowProcA(wnd, msg, wp, lp);
@@ -2589,6 +2632,47 @@ static LRESULT listbox_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case LB_GETCURSEL:
         it = items_of(wnd);
         return it ? it->cursel : -1;
+    case LB_SETSEL: /* wp: on or off, lp: the row, -1 for every row */
+        it = items_of(wnd);
+        if (!it || !(wnd->style & LBS_MULTIPLESEL) || (int)lp >= it->count)
+            return LB_ERR;
+        lb_pick(it, (int)lp, (int)wp);
+        InvalidateRect(wnd, NULL, FALSE);
+        return 0;
+    case LB_GETSEL:
+        it = items_of(wnd);
+        if (!it || (int)wp < 0 || (int)wp >= it->count)
+            return LB_ERR;
+        return lb_chosen(wnd, it, (int)wp) ? 1 : 0;
+    case LB_GETSELCOUNT: {
+        int n = 0;
+        it = items_of(wnd);
+        if (!it || !(wnd->style & LBS_MULTIPLESEL))
+            return LB_ERR;
+        for (int k = 0; k < it->count; k++)
+            n += it->picked[k] != 0;
+        return n;
+    }
+    case LB_GETSELITEMS: { /* wp: room in the array lp, which gets the rows */
+        int n = 0, *out = (int *)lp;
+        it = items_of(wnd);
+        if (!it || !(wnd->style & LBS_MULTIPLESEL) || !out)
+            return LB_ERR;
+        for (int k = 0; k < it->count && n < (int)wp; k++)
+            if (it->picked[k])
+                out[n++] = k;
+        return n;
+    }
+    case LB_SETCARETINDEX:
+        it = items_of(wnd);
+        if (!it || (int)wp < 0 || (int)wp >= it->count)
+            return LB_ERR;
+        it->cursel = (int)wp;
+        InvalidateRect(wnd, NULL, FALSE);
+        return 0;
+    case LB_GETCARETINDEX:
+        it = items_of(wnd);
+        return it && it->cursel >= 0 ? it->cursel : 0;
     case LB_GETTEXT: {
         /* One item's text, into the caller's buffer, returning its length —
          * the only way a program reads back what it put in. */

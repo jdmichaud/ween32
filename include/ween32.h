@@ -504,6 +504,9 @@ HCURSOR SetCursor(HCURSOR cursor);
  * does. */
 #define LBS_NOINTEGRALHEIGHT 0x0100L
 #define LBS_OWNERDRAWFIXED 0x0010L
+/* Any number of rows chosen: a click or Space turns the row under the caret
+ * on or off (Excel's Apply Names). */
+#define LBS_MULTIPLESEL 0x0008L
 #define LBS_HASSTRINGS 0x0040L
 #define LB_ADDSTRING 0x0180
 #define LB_INSERTSTRING 0x0181
@@ -520,6 +523,12 @@ HCURSOR SetCursor(HCURSOR cursor);
 #define LB_GETITEMHEIGHT 0x01A1
 #define LB_SETITEMHEIGHT 0x01A0
 #define LB_SETTOPINDEX 0x0197
+#define LB_SETSEL 0x0185
+#define LB_GETSEL 0x0187
+#define LB_GETSELCOUNT 0x0190
+#define LB_GETSELITEMS 0x0191
+#define LB_SETCARETINDEX 0x019E
+#define LB_GETCARETINDEX 0x019F
 #define LBN_SELCHANGE 1
 #define LBN_DBLCLK 2
 

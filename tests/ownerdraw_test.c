@@ -26,6 +26,10 @@ enum { ID_LIST = 100, ID_BUTTON };
 
 static int g_drawn, g_selected_drawn, g_bad_type, g_static_drawn;
 static int g_focus_drawn = -1;
+static int g_chosen_drawn; /* a bit per row of g_multi drawn chosen */
+static int g_multi_focus = -1;
+static HWND g_multi;
+static int g_selchanges;
 static RECT g_static;
 static RECT g_second;
 static RECT g_button;
@@ -54,10 +58,16 @@ static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             g_selected_drawn = (int)di->itemID;
         if (di->itemState & ODS_FOCUS)
             g_focus_drawn = (int)di->itemID;
+        if (di->hwndItem == g_multi && (di->itemState & ODS_SELECTED))
+            g_chosen_drawn |= 1 << di->itemID;
+        if (di->hwndItem == g_multi && (di->itemState & ODS_FOCUS))
+            g_multi_focus = (int)di->itemID;
         if (di->itemID == 1)
             g_second = di->rcItem;
         return TRUE;
     }
+    if (msg == WM_COMMAND && HIWORD(wp) == LBN_SELCHANGE)
+        g_selchanges++;
     return DefWindowProcA(w, msg, wp, lp);
 }
 
@@ -112,6 +122,54 @@ int main(void)
     InvalidateRect(list, NULL, TRUE);
     UpdateWindow(list);
     CHECK(g_focus_drawn == 2, "and on the chosen row once one is chosen");
+
+    /* LBS_MULTIPLESEL: a click turns its row on or off, Space the row of
+     * the caret, the arrows move the caret only (Excel's Apply Names) */
+    {
+        HWND multi = CreateWindowExA(0, "LISTBOX", "",
+                                     WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWFIXED |
+                                         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT |
+                                         LBS_MULTIPLESEL | LBS_NOTIFY,
+                                     10, 100, 120, 80, host,
+                                     (HMENU)(UINT_PTR)ID_LIST, NULL, NULL);
+        int rows[8], n;
+        g_multi = multi;
+        SendMessageA(multi, LB_SETITEMHEIGHT, 0, 16);
+        for (int i = 0; i < 4; i++)
+            SendMessageA(multi, LB_ADDSTRING, 0, (LPARAM) "row");
+        CHECK(SendMessageA(multi, LB_SETSEL, TRUE, 0) == 0 &&
+                  SendMessageA(multi, LB_GETSELCOUNT, 0, 0) == 1,
+              "LB_SETSEL turns a row on");
+        SetFocus(multi);
+        g_selchanges = 0;
+        SendMessageA(multi, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(20, 16 * 2 + 4));
+        SendMessageA(multi, WM_LBUTTONUP, 0, MAKELPARAM(20, 16 * 2 + 4));
+        SendMessageA(multi, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(20, 16 * 3 + 4));
+        SendMessageA(multi, WM_LBUTTONUP, 0, MAKELPARAM(20, 16 * 3 + 4));
+        n = (int)SendMessageA(multi, LB_GETSELITEMS, 8, (LPARAM)rows);
+        CHECK(n == 3 && rows[0] == 0 && rows[1] == 2 && rows[2] == 3 && g_selchanges == 2,
+              "a click turns its row on, the others staying on");
+        SendMessageA(multi, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(20, 16 * 2 + 4));
+        SendMessageA(multi, WM_LBUTTONUP, 0, MAKELPARAM(20, 16 * 2 + 4));
+        CHECK(SendMessageA(multi, LB_GETSEL, 2, 0) == 0 &&
+                  SendMessageA(multi, LB_GETSELCOUNT, 0, 0) == 2,
+              "and a click on a row on turns it off");
+        SendMessageA(multi, WM_KEYDOWN, VK_UP, 0);
+        CHECK(SendMessageA(multi, LB_GETCARETINDEX, 0, 0) == 1 &&
+                  SendMessageA(multi, LB_GETSEL, 1, 0) == 0,
+              "Up moves the caret and chooses nothing");
+        SendMessageA(multi, WM_KEYDOWN, VK_SPACE, 0);
+        CHECK(SendMessageA(multi, LB_GETSEL, 1, 0) == 1, "Space turns the row of the caret on");
+        g_chosen_drawn = 0;
+        g_multi_focus = -1;
+        InvalidateRect(multi, NULL, TRUE);
+        UpdateWindow(multi);
+        CHECK(g_chosen_drawn == 0xB && g_multi_focus == 1,
+              "each row on is drawn chosen, the caret row with the focus");
+        SendMessageA(multi, LB_SETSEL, FALSE, -1);
+        CHECK(SendMessageA(multi, LB_GETSELCOUNT, 0, 0) == 0, "LB_SETSEL with -1 turns every row off");
+        DestroyWindow(multi);
+    }
 
     /* 24 rows of 14 in a box 210 high: the thumb is 15/24 of the track,
      * as Office's Customize list shows it (178 px of track, 111 of thumb) */
