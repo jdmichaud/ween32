@@ -1125,6 +1125,7 @@ pub const LBS_NOTIFY = 0x0001;
 pub const LBS_SORT = 0x0002;
 pub const LBS_OWNERDRAWFIXED = 0x0010;
 pub const LBS_HASSTRINGS = 0x0040;
+pub const LBS_DISABLENOSCROLL = 0x1000;
 pub const LB_ADDSTRING = 0x0180;
 pub const LB_INSERTSTRING = 0x0181;
 pub const LB_DELETESTRING = 0x0182;

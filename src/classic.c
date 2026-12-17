@@ -559,7 +559,10 @@ void ween_classic_scroll_track(ween_surface *s, int x, int y, int w, int h)
      * It was anchored to the track's own corner before, which agrees with
      * the window whenever the window is an even number of pixels wide. The
      * list of Office's Properties, Custom, is 155 wide: its track's corner
-     * is white (exzel's dialog5/properties-custom). */
+     * is white (exzel's dialog5/properties-custom). A bar that is a window
+     * of its own (a SCROLLBAR, or the lists of Office's dialog manager:
+     * Excel's dialogs, Customize) starts it at the bar's corner, which is
+     * that window's. */
     if (ween_surface_clipped_out(s, x, y, w, h))
         return;
     for (int py = y; py < y + h; py++)
