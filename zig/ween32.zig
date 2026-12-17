@@ -2094,6 +2094,7 @@ pub const GWLP_WNDPROC = (-4);
 /// and the module had `GWLP_WNDPROC` beside it and not this -- so a Zig
 /// program could subclass a window and not remember anything about it.
 pub const GWLP_USERDATA = (-21);
+pub const DWLP_MSGRESULT = 0;
 pub const GWL_STYLE = (-16);
 pub const GWL_EXSTYLE = (-20);
 pub const GWL_ID = (-12);
