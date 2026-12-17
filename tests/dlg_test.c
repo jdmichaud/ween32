@@ -176,6 +176,54 @@ static void test_focus_rect_clipped(void)
     DestroyWindow(dlg);
 }
 
+/* A dialog takes its cues from the last input, as UIS_INITIALIZE does: shown
+ * after a key, and before any input, which counts as one; hidden after a
+ * press of the mouse even when keys came before (Excel's alert after Merge
+ * and Center clicked, a and b typed first). */
+static void test_cues_from_last_input(void)
+{
+    static const dlg_item items[] = {
+        { WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 10, 10, 50, 14,
+          ID_OK, ATOM_BUTTON, "OK", NULL, 0 },
+    };
+    static unsigned char tmpl[512];
+    build_dialog_template(tmpl, sizeof(tmpl),
+                          WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 80,
+                          40, "Cues", items, 1);
+    const LRESULT hidden = UISF_HIDEFOCUS | UISF_HIDEACCEL;
+
+    ween_last_input = WEEN_INPUT_NONE;
+    ween_ui_focus_cues = ween_menu_cues = 0;
+    HWND dlg = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)tmpl, NULL,
+                                          NULL, 0);
+    CHECK(SendMessageA(dlg, WM_QUERYUISTATE, 0, 0) == 0,
+          "before any input a dialog shows its cues, as after a key");
+
+    /* A key, then a press: the press is what counts. */
+    ween_headless_inject(ev_key(VK_SHIFT));
+    ween_headless_inject(ev_mouse(WEEN_EV_MOUSE_DOWN, 400, 400));
+    ween_headless_inject(ev_mouse(WEEN_EV_MOUSE_UP, 400, 400));
+    MSG m;
+    while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE))
+        DispatchMessageA(&m);
+    CHECK(ween_last_input == WEEN_INPUT_MOUSE,
+          "a press after a key makes the mouse the last input");
+    DestroyWindow(dlg);
+    dlg = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)tmpl, NULL, NULL,
+                                     0);
+    CHECK(SendMessageA(dlg, WM_QUERYUISTATE, 0, 0) == hidden,
+          "so a dialog put up then hides its focus rectangle and underlines");
+
+    ween_last_input = WEEN_INPUT_KEY;
+    SendMessageA(dlg, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, 0), 0);
+    CHECK(SendMessageA(dlg, WM_QUERYUISTATE, 0, 0) == 0,
+          "and UIS_INITIALIZE after a key shows them again");
+    DestroyWindow(dlg);
+    ween_last_input = WEEN_INPUT_NONE;
+    ween_ui_focus_cues = 1;
+    ween_menu_cues = 0;
+}
+
 /* A page of a dialog with tabs: a DS_CONTROL child dialog sits in its
  * parent's client area, and Tab walks from the parent's controls into it. */
 static void test_child_dialog(void)
@@ -323,6 +371,8 @@ int main(void)
         { WS_CHILD | WS_VISIBLE | SS_LEFT, 10, 8, 120, 8, 100, ATOM_STATIC,
           "Pick one", NULL, 0 },
     };
+    test_cues_from_last_input();
+
     static unsigned char tmpl[1024];
     build_dialog_template(tmpl, sizeof(tmpl),
                           WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 140,

@@ -122,7 +122,12 @@ unsigned ween_vk_of_ascii(unsigned ch)
     }
 }
 
-int ween_kbd_used = 0;
+int ween_last_input = WEEN_INPUT_NONE;
+
+void ween_ui_initialize(void)
+{
+    ween_menu_cues = ween_ui_focus_cues = ween_last_input != WEEN_INPUT_MOUSE;
+}
 
 int ween_zoom(void)
 {
@@ -3840,6 +3845,10 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
         break;
     case WEEN_EV_MOUSE_DOWN: {
         LRESULT hit;
+        /* The last input is the mouse now: a dialog it puts up hides its
+         * cues, even after keys were typed before (alert-merge.png: a and b
+         * typed, then Merge and Center clicked -- no focus rectangle). */
+        ween_last_input = WEEN_INPUT_MOUSE;
         if (ev->button == 3) { /* the right one, which asks for a menu */
             route_mouse(top, WM_RBUTTONDOWN, ev->x, ev->y);
             break;
@@ -3943,7 +3952,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
          * mnemonics of a dialog opened by key and not of one opened by mouse,
          * and Ctrl+O is enough to count -- its Open box comes up with them.
          * The windows already on the screen keep what they had. */
-        ween_kbd_used = 1;
+        ween_last_input = WEEN_INPUT_KEY;
         /* The character rides in the high word, where win32 keeps the scan
          * code; TranslateMessage turns it into WM_CHAR.
          *
@@ -4308,8 +4317,12 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
          * for the process, which is as much as one keyboard can mean. */
         UINT action = LOWORD(wp), flags = HIWORD(wp);
         int show = action == UIS_CLEAR; /* the flags name what is hidden */
-        if (action == UIS_INITIALIZE)
+        if (action == UIS_INITIALIZE) {
+            ween_ui_initialize();
+            ween_damage_all(wnd);
+            InvalidateRect(ween_top_level(wnd), NULL, FALSE);
             return 0;
+        }
         if (flags & UISF_HIDEACCEL)
             ween_menu_cues = show;
         if (flags & UISF_HIDEFOCUS)

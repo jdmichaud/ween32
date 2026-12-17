@@ -400,7 +400,15 @@ ween_color ween_cr_to_px(COLORREF c);
  * hidden until the keyboard has been used to reach a menu, and shows them from
  * then on; a menu opened and worked with the mouse never grows them. */
 extern int ween_menu_cues;
-extern int ween_kbd_used;
+
+/* What the last input was, the way win32's UIS_INITIALIZE reads it: a
+ * window put up after a key shows its cues, one put up after a press of the
+ * mouse hides them. Before any input of the program it counts as a key: the
+ * last input of the session Windows reads is the one that logged in. */
+enum { WEEN_INPUT_NONE, WEEN_INPUT_KEY, WEEN_INPUT_MOUSE };
+extern int ween_last_input;
+/* The cues of a window put up now: UIS_INITIALIZE. */
+void ween_ui_initialize(void);
 
 /* Say which modifiers are held, for code that injects a keystroke with
  * SendMessage rather than through the queue -- the tests and the script
