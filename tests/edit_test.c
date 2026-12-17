@@ -41,6 +41,30 @@ static LRESULT CALLBACK host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcA(wnd, msg, wp, lp);
 }
 
+/* A field subclassed to draw its own frame, as a program that wants another
+ * look of the sunken edge does: WM_NCPAINT is the frame's, and what it does
+ * not handle goes on to the edit. */
+static WNDPROC g_edit_was;
+static int g_ncpaints;
+static LRESULT CALLBACK own_frame(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_NCPAINT) {
+        HDC dc = GetWindowDC(wnd);
+        RECT r;
+        HBRUSH red = CreateSolidBrush(RGB(255, 0, 0));
+        g_ncpaints++;
+        GetWindowRect(wnd, &r);
+        r.right -= r.left;
+        r.bottom -= r.top;
+        r.left = r.top = 0;
+        FrameRect(dc, &r, red);
+        DeleteObject(red);
+        ReleaseDC(wnd, dc);
+        return 0;
+    }
+    return CallWindowProcA(g_edit_was, wnd, msg, wp, lp);
+}
+
 /* A key, as the pump delivers one: a repeat count of 1 in the low word, and
  * the modifiers taken from the key state rather than smuggled into lParam.
  *
@@ -740,6 +764,39 @@ int main(void)
         SendMessageA(pw, WM_COPY, 0, 0);
         CHECK(!IsClipboardFormatAvailable(CF_TEXT),
               "and a copy gives nothing away");
+        DestroyWindow(box);
+    }
+
+    /* ---- the frame is the window's own, through WM_NCPAINT ---- */
+    /* A child gets WM_NCPAINT as a top-level window does, and the sunken
+     * edge of WS_EX_CLIENTEDGE is what DefWindowProc draws for it: a field
+     * left alone keeps its edge, one subclassed draws its own instead. */
+    {
+        HWND box = CreateWindowExA(0, "weenedit", "frames",
+                                   WS_POPUP | WS_VISIBLE, 0, 0, 200, 100,
+                                   NULL, NULL, NULL, NULL);
+        HWND plain = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "",
+                                     WS_CHILD | WS_VISIBLE, 10, 10, 80, 20,
+                                     box, (HMENU)(UINT_PTR)13, NULL, NULL);
+        HWND own = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "",
+                                   WS_CHILD | WS_VISIBLE, 100, 10, 80, 20,
+                                   box, (HMENU)(UINT_PTR)14, NULL, NULL);
+        struct ween_wnd *top = ween_top_level((struct ween_wnd *)box);
+        int bx, by;
+        g_edit_was = (WNDPROC)SetWindowLongPtrA(own, GWLP_WNDPROC,
+                                                (LONG_PTR)own_frame);
+        g_ncpaints = 0;
+        InvalidateRect(box, NULL, TRUE);
+        UpdateWindow(box);
+        ween_client_origin((struct ween_wnd *)box, &bx, &by);
+        CHECK(g_ncpaints > 0, "a child window is sent WM_NCPAINT");
+        CHECK((top->surface.px[(size_t)(by + 10) * top->surface.w + bx + 10] &
+               0xFFFFFF) == 0x808080,
+              "and DefWindowProc draws the sunken edge of one left alone");
+        CHECK((top->surface.px[(size_t)(by + 10) * top->surface.w + bx + 100] &
+               0xFFFFFF) == 0xFF0000,
+              "while one that handles it draws its own");
+        (void)plain;
         DestroyWindow(box);
     }
 

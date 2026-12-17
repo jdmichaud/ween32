@@ -3515,6 +3515,10 @@ HDC BeginPaint(HWND wnd, PAINTSTRUCT *ps);
 /* A context for a window outside a paint, which is what measuring text before
  * laying anything out needs. */
 HDC GetDC(HWND wnd);
+/* The whole window, its frame included, with the origin at its top-left
+ * corner: what a window that draws its own frame in WM_NCPAINT draws
+ * through. */
+HDC GetWindowDC(HWND wnd);
 int ReleaseDC(HWND wnd, HDC dc);
 BOOL EndPaint(HWND wnd, const PAINTSTRUCT *ps);
 BOOL FillRect(HDC dc, const RECT *rect, HBRUSH brush);

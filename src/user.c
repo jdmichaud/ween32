@@ -2255,6 +2255,30 @@ HDC GetDC(HWND wnd)
     return open_dc(dc, wnd, &ps);
 }
 
+/* A device context for the whole window: the origin at the corner of its
+ * frame rather than of its client area, and room for all of it. A window
+ * that draws its own frame, in WM_NCPAINT, draws through this. */
+HDC GetWindowDC(HWND wnd)
+{
+    static struct ween_dc ring[4];
+    static int next;
+    PAINTSTRUCT ps;
+    int cx, cy;
+    if (!wnd)
+        wnd = g_tops;
+    if (!wnd)
+        return NULL;
+    struct ween_dc *dc = &ring[next];
+    next = (next + 1) % (int)(sizeof(ring) / sizeof(ring[0]));
+    open_dc(dc, wnd, &ps);
+    own_client_origin(wnd, &cx, &cy);
+    dc->org_x -= cx;
+    dc->org_y -= cy;
+    dc->clip_w = wnd->w;
+    dc->clip_h = wnd->h;
+    return dc;
+}
+
 int ReleaseDC(HWND wnd, HDC dc)
 {
     (void)wnd;
@@ -2307,8 +2331,9 @@ static void paint_tree(struct ween_wnd *w)
         int r = wx + w->w < outer.right ? wx + w->w : outer.right;
         int b = wy + w->h < outer.bottom ? wy + w->h : outer.bottom;
         ween_surface_clip(&top->surface, l, t, r - l, b - t);
-        ween_paint_border(w);
-        ween_wnd_sb_paint(w);
+        /* The frame is the window's own business, as in win32: what it
+         * does not draw itself DefWindowProc draws. */
+        SendMessageA(w, WM_NCPAINT, 1, 0);
     }
 
     {   /* the client area, within whatever the parent allows */
@@ -4359,8 +4384,12 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_NCPAINT: {
-        if (wnd->parent)
+        if (wnd->parent) {
+            /* a child's frame: its border, sunken edge and scroll bars */
+            ween_paint_border(wnd);
+            ween_wnd_sb_paint(wnd);
             return 0;
+        }
         ween_surface *s = &wnd->surface;
         if (has_flat_border(wnd)) {
             /* one line of COLOR_WINDOWFRAME and nothing else; what is inside
