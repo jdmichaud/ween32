@@ -2664,6 +2664,15 @@ static int combo_owner_drew(HWND wnd, HDC dc, const RECT *item, int which,
 static void combo_items_draw(HWND cb, ween_surface *surface, int x, int y,
                              int w);
 
+/* A drop-down list shows that it has the focus on its field, while its list
+ * is closed: open, the focus is the list's to show. One that can be typed
+ * in shows it through its edit's caret instead. */
+static int combo_shows_focus(HWND wnd)
+{
+    return GetFocus() == wnd && g_dropped != wnd &&
+           (wnd->style & 3) == CBS_DROPDOWNLIST;
+}
+
 static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
 {
     ween_items *it = items_of(wnd);
@@ -2724,11 +2733,15 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         GetClientRect(wnd, &item);
         item.right -= btn;
         if (combo_owner_drew(wnd, dc, &item, it ? it->cursel : -1,
-                             ODS_COMBOBOXEDIT))
+                             ODS_COMBOBOXEDIT |
+                                 (combo_shows_focus(wnd)
+                                      ? ODS_SELECTED | ODS_FOCUS
+                                      : 0)))
             return;
     }
     if (it && it->cursel >= 0 && it->cursel < it->count) {
         int tx = 2;
+        int focus = combo_shows_focus(wnd);
         /* The field shows the item's image but not its indent: it is what
          * you are looking at, not where it sits in the tree. One in, with the
          * label four past it and three down, which is where the machine's
@@ -2748,6 +2761,20 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
             int cell = f ? f->ascent - f->descent : 13;
             RECT c;
             GetClientRect(wnd, &c);
+            /* Focused and closed, the item is the selection, on the
+             * highlight across the line it stands on and up to the button,
+             * with the focus rectangle round it (Excel's Conditional
+             * Formatting, its first box focused as the dialog opens). */
+            if (focus) {
+                RECT bar = {0, (c.bottom - cell) / 2, c.right - btn,
+                            (c.bottom - cell) / 2 + cell};
+                FillRect(dc, &bar, GetSysColorBrush(COLOR_HIGHLIGHT));
+                SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
+                SetBkColor(dc, GetSysColor(COLOR_HIGHLIGHT));
+                TextOutA(dc, tx, bar.top, it->item[it->cursel], -1);
+                DrawFocusRect(dc, &bar);
+                return;
+            }
             SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
             TextOutA(dc, tx, (c.bottom - cell) / 2, it->item[it->cursel], -1);
         }

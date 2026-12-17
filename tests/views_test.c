@@ -117,6 +117,56 @@ static HTREEITEM add_node(HTREEITEM parent, const char *text)
     return (HTREEITEM)SendMessageA(g_tree, TVM_INSERTITEMA, 0, (LPARAM)&is);
 }
 
+/* Focused and closed, a drop-down list shows its item as the selection, on
+ * the highlight from the left edge of its field up to the button; without
+ * the focus it does not. */
+static void test_dropdown_focus(void)
+{
+    HWND host = CreateWindowExA(0, "weenviews", "focus",
+                                WS_POPUP | WS_VISIBLE, 0, 0, 200, 60, NULL,
+                                NULL, NULL, NULL);
+    HWND other = CreateWindowExA(0, "BUTTON", "x", WS_CHILD | WS_VISIBLE,
+                                 170, 30, 20, 20, host, NULL, NULL, NULL);
+    HWND cb = CreateWindowExA(0, "COMBOBOX", "",
+                              WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST, 10, 10,
+                              150, 120, host, NULL, NULL, NULL);
+    struct ween_wnd *tw = ween_top_level(host);
+    COLORREF hl = GetSysColor(COLOR_HIGHLIGHT);
+    /* the surface holds RGB, a COLORREF BGR */
+    unsigned blue = (unsigned)((GetRValue(hl) << 16) | (GetGValue(hl) << 8) |
+                               GetBValue(hl));
+    int count[2] = { 0, 0 }, left = 1 << 30, right = -1;
+    RECT wr, cr;
+    int ox, oy;
+    SendMessageA(cb, CB_ADDSTRING, 0, (LPARAM) "Cell Value Is");
+    SendMessageA(cb, CB_SETCURSEL, 0, 0);
+    for (int k = 0; k < 2; k++) {
+        SetFocus(k == 0 ? other : cb);
+        InvalidateRect(host, NULL, TRUE);
+        ween_flush_paint();
+        GetWindowRect(cb, &wr);
+        GetClientRect(cb, &cr);
+        ween_client_origin(cb, &ox, &oy);
+        for (int y = 0; tw && y < (wr.bottom - wr.top) - 4; y++)
+            for (int x = 0; x < cr.right; x++) {
+                if ((tw->surface.px[(oy + y) * tw->surface.w + ox + x] &
+                     0xffffff) != blue)
+                    continue;
+                count[k]++;
+                if (k == 1 && x < left)
+                    left = x;
+                if (k == 1 && x > right)
+                    right = x;
+            }
+    }
+    CHECK(count[0] == 0, "a drop-down list without the focus shows no "
+                         "selection");
+    CHECK(count[1] > 0 && left == 0 &&
+              right == cr.right - ween_scroll_metric() - 1,
+          "focused, its item is on the highlight up to the button");
+    DestroyWindow(host);
+}
+
 int main(void)
 {
     setenv("WEEN32_DPI", "96", 1);
@@ -128,6 +178,8 @@ int main(void)
     wc.lpszClassName = "weenviews";
     wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
     RegisterClassA(&wc);
+
+    test_dropdown_focus();
 
     HWND w = CreateWindowExA(0, "weenviews", "views",
                              WS_POPUP | WS_CAPTION | WS_VISIBLE, 0, 0, 400, 240,
