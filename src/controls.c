@@ -2164,6 +2164,7 @@ typedef struct {
                   * not work."* The rich edit keeps `sb_grab` for the same
                   * reason. */
     int opened; /* combo box: this press is the one that opened the list */
+    int extended_ui; /* combo box: CB_SETEXTENDEDUI, Down opens the list */
     HWND edit;  /* combo box: the field, when its style says it can be typed
                  * in — which is what an address bar is */
     int quiet;  /* the control is writing in its own field: what comes back
@@ -3246,6 +3247,7 @@ static LRESULT CALLBACK combo_field_proc(HWND box, UINT msg, WPARAM wp,
         case VK_DOWN:
         case VK_PRIOR:
         case VK_NEXT:
+        case VK_F4:
             /* a box one line tall has no use for these; the combo does */
             return SendMessageA(cb, WM_KEYDOWN, wp, lp);
         case VK_RETURN:
@@ -3505,11 +3507,44 @@ static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         ih = item_height(wnd);
         GetClientRect(wnd, &cr);
         per = combo_list_rows(wnd); /* what a page is, is what it shows */
+        /* F4, and Alt with Down or Up, open the list or put it away. With
+         * the list shut, the arrows and the page keys step the selection
+         * itself and tell the owner, as win32's combo does; only with its
+         * extended UI does Down open the list instead (CB_SETEXTENDEDUI). */
+        if (wp == VK_F4 || ((wp == VK_DOWN || wp == VK_UP) &&
+                            (GetKeyState(VK_MENU) & 0x8000))) {
+            if (g_dropped == wnd) {
+                if (it->track >= 0 && it->track < it->count)
+                    combo_commit(wnd, it);
+                else
+                    combo_drop(NULL);
+            } else {
+                combo_drop(wnd);
+                it->track = it->cursel >= 0 ? it->cursel : 0;
+            }
+            combo_damage(wnd);
+            return 0;
+        }
+        if (g_dropped != wnd && !it->extended_ui &&
+            (wp == VK_DOWN || wp == VK_NEXT || wp == VK_UP || wp == VK_PRIOR)) {
+            int step = (wp == VK_NEXT || wp == VK_PRIOR) ? per : 1;
+            int at = it->cursel < 0 ? -1 : it->cursel;
+            at += (wp == VK_DOWN || wp == VK_NEXT) ? step : -step;
+            if (at >= it->count)
+                at = it->count - 1;
+            if (at < 0)
+                at = 0;
+            if (at == it->cursel)
+                return 0;
+            it->track = at;
+            combo_commit(wnd, it);
+            return 0;
+        }
         switch (wp) {
         case VK_DOWN:
         case VK_NEXT:
             if (g_dropped != wnd) {
-                combo_drop(wnd); /* the first Down opens it */
+                combo_drop(wnd); /* extended UI: the first Down opens it */
                 it->track = it->cursel >= 0 ? it->cursel : 0;
             } else {
                 int step = wp == VK_NEXT ? per : 1;
@@ -4003,6 +4038,14 @@ static LRESULT combo_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case CB_GETCURSEL:
         it = items_of(wnd);
         return it ? it->cursel : -1;
+    case CB_SETEXTENDEDUI:
+        it = items_of(wnd);
+        if (it)
+            it->extended_ui = wp != 0;
+        return CB_OKAY;
+    case CB_GETEXTENDEDUI:
+        it = items_of(wnd);
+        return it ? it->extended_ui : 0;
     case CB_GETCOUNT:
         it = items_of(wnd);
         return it ? it->count : 0;

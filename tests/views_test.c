@@ -893,7 +893,7 @@ int main(void)
                   field,
               "and emptying the list leaves the field where it was");
 
-        /* The list is walked from the keyboard: Down opens it and moves
+        /* The list is walked from the keyboard: F4 opens it, Down moves
          * through it, the field follows the highlight, Escape puts it away.
          * The keys arrive at the field, which passes on the ones a box one
          * line tall has no use for. */
@@ -903,9 +903,9 @@ int main(void)
         SendMessageA(cb, CB_SETCURSEL, 0, 0);
         CHECK(!SendMessageA(cb, CB_GETDROPPEDSTATE, 0, 0),
               "a combo box starts with its list down");
-        SendMessageA(field, WM_KEYDOWN, VK_DOWN, 0);
+        SendMessageA(field, WM_KEYDOWN, VK_F4, 0);
         CHECK(SendMessageA(cb, CB_GETDROPPEDSTATE, 0, 0),
-              "and Down in the field opens it");
+              "and F4 in the field opens it");
         SendMessageA(field, WM_KEYDOWN, VK_DOWN, 0);
         GetWindowTextA(field, got, (int)sizeof(got));
         CHECK(!strcmp(got, "beta"), "the field follows the highlight");
@@ -933,7 +933,7 @@ int main(void)
         SendMessageA(list_only, CB_ADDSTRING, 0, (LPARAM) "beta");
         SendMessageA(list_only, CB_ADDSTRING, 0, (LPARAM) "gamma");
         SendMessageA(list_only, CB_SETCURSEL, 0, 0);
-        SendMessageA(list_only, WM_KEYDOWN, VK_DOWN, 0); /* opens it */
+        SendMessageA(list_only, WM_KEYDOWN, VK_F4, 0); /* opens it */
         SendMessageA(list_only, WM_KEYDOWN, VK_DOWN, 0); /* on "beta" */
         CHECK(SendMessageA(list_only, CB_GETCURSEL, 0, 0) == 0,
               "walking a list-only combo does not change the selection yet");
@@ -943,6 +943,29 @@ int main(void)
         CHECK(SendMessageA(list_only, CB_GETCURSEL, 0, 0) == 1,
               "and takes what the highlight was on, which is the whole "
               "point of walking it");
+
+        /* With the list shut, Down and Up step the selection itself and
+         * leave the list shut, as win32's combo does without its extended
+         * UI: Save As of Office takes its type that way, Alt+T then Down.
+         * With the extended UI, Down opens the list instead. */
+        SendMessageA(list_only, WM_KEYDOWN, VK_DOWN, 0);
+        CHECK(SendMessageA(list_only, CB_GETCURSEL, 0, 0) == 2 &&
+                  !SendMessageA(list_only, CB_GETDROPPEDSTATE, 0, 0),
+              "Down in a shut list-only combo selects the next item, the "
+              "list staying shut");
+        SendMessageA(list_only, WM_KEYDOWN, VK_DOWN, 0);
+        CHECK(SendMessageA(list_only, CB_GETCURSEL, 0, 0) == 2,
+              "and stops at the last");
+        SendMessageA(list_only, WM_KEYDOWN, VK_UP, 0);
+        CHECK(SendMessageA(list_only, CB_GETCURSEL, 0, 0) == 1,
+              "Up goes back one");
+        SendMessageA(list_only, CB_SETEXTENDEDUI, TRUE, 0);
+        SendMessageA(list_only, WM_KEYDOWN, VK_DOWN, 0);
+        CHECK(SendMessageA(list_only, CB_GETDROPPEDSTATE, 0, 0) &&
+                  SendMessageA(list_only, CB_GETCURSEL, 0, 0) == 1,
+              "with the extended UI, Down opens the list instead");
+        SendMessageA(list_only, WM_KEYDOWN, VK_ESCAPE, 0);
+        SendMessageA(list_only, CB_SETEXTENDEDUI, FALSE, 0);
         SendMessageA(list_only, CB_RESETCONTENT, 0, 0);
 
         /* More than it can show: the list stops at eight rows and puts a bar

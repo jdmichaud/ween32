@@ -541,7 +541,7 @@ int main(void)
         SendMessageA(cb, CB_ADDSTRING, 0, (LPARAM) "beta");
         SendMessageA(cb, CB_SETCURSEL, 0, 0);
         SetFocus(cb);
-        SendMessageA(cb, WM_KEYDOWN, VK_DOWN, 0); /* opens the list */
+        SendMessageA(cb, WM_KEYDOWN, VK_F4, 0); /* opens the list */
         SendMessageA(cb, WM_KEYDOWN, VK_DOWN, 0); /* highlight on "beta" */
         CHECK(SendMessageA(cb, CB_GETDROPPEDSTATE, 0, 0),
               "a dropped combo in a dialog is dropped");

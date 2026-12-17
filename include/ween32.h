@@ -528,6 +528,7 @@ HCURSOR SetCursor(HCURSOR cursor);
 #define CBS_DROPDOWNLIST 0x0003L
 #define CBS_OWNERDRAWFIXED 0x0010L
 #define CB_ERR (-1)
+#define CB_OKAY 0
 #define CB_ADDSTRING 0x0143
 #define CB_DELETESTRING 0x0144
 #define CB_GETCOUNT 0x0146
@@ -584,6 +585,8 @@ typedef struct tagCOMBOBOXEXITEMA {
  * how a list of suggestions comes up as you type. */
 #define CB_SHOWDROPDOWN 0x014F
 #define CB_GETDROPPEDSTATE 0x0157
+#define CB_SETEXTENDEDUI 0x0155
+#define CB_GETEXTENDEDUI 0x0156
 #define CB_GETTOPINDEX 0x015B
 #define CB_SETTOPINDEX 0x015C
 #define CBN_SELCHANGE 1
