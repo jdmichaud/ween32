@@ -144,10 +144,32 @@ pub const LVITEMA = extern struct {
     puColumns: ?*UINT = null,
 };
 
+pub const LVCOLUMNA = extern struct {
+    mask: UINT = 0,
+    fmt: c_int = 0,
+    cx: c_int = 0,
+    pszText: ?[*:0]u8 = null,
+    cchTextMax: c_int = 0,
+    iSubItem: c_int = 0,
+    iImage: c_int = 0,
+    iOrder: c_int = 0,
+};
+
 pub const NMHDR = extern struct {
     hwndFrom: HWND,
     idFrom: UINT_PTR,
     code: UINT,
+};
+
+pub const NMLISTVIEW = extern struct {
+    hdr: NMHDR,
+    iItem: c_int,
+    iSubItem: c_int,
+    uNewState: UINT,
+    uOldState: UINT,
+    uChanged: UINT,
+    ptAction: POINT,
+    lParam: LPARAM,
 };
 
 /// What a tooltip asks its owner for, through WM_NOTIFY. Point `lpszText` at
@@ -1518,6 +1540,7 @@ pub const LVHT_ONITEMLABEL = 0x0004;
 pub const LVHT_ONITEMSTATEICON = 0x0008;
 pub const LVHT_ONITEM = (LVHT_ONITEMICON | LVHT_ONITEMLABEL | LVHT_ONITEMSTATEICON);
 pub const LVM_SETITEMTEXTA = (LVM_FIRST + 46);
+pub const LVM_GETITEMTEXTA = (LVM_FIRST + 45);
 pub const LVM_SETITEMSTATE = (LVM_FIRST + 43);
 pub const TCS_MULTILINE = 0x0200;
 pub const TCM_FIRST = 0x1300;
