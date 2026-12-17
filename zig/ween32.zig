@@ -1147,6 +1147,7 @@ pub const CB_DELETESTRING = 0x0144;
 pub const CB_GETCOUNT = 0x0146;
 pub const CB_GETCURSEL = 0x0147;
 pub const CB_GETLBTEXT = 0x0148;
+pub const CB_GETLBTEXTLEN = 0x0149;
 pub const CB_INSERTSTRING = 0x014A;
 pub const CB_RESETCONTENT = 0x014B;
 pub const CBEM_INSERTITEMA = (WM_USER + 1);
