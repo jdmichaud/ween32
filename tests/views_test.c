@@ -39,6 +39,7 @@ static LRESULT CALLBACK sub_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 static HWND g_list, g_tree;
 static int g_returns; /* Enter over the list, which is what opens a row */
 static int g_changes; /* LVN_ITEMCHANGED from the list */
+static int g_letter_changes; /* the same, from the list of letters */
 static int g_column_clicked = -1;
 static int g_column_dragged = -1, g_column_dropped = -1;
 /* what the tree said it was about to open, and how many times it said so */
@@ -73,6 +74,8 @@ static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             g_returns++;
         if (nm->code == LVN_ITEMCHANGED && nm->hwndFrom == g_list)
             g_changes++;
+        if (nm->code == LVN_ITEMCHANGED && nm->idFrom == 8)
+            g_letter_changes++;
         if (nm->code == HDN_ENDDRAG) {
             g_column_dragged = ((const NMHEADERA *)lp)->iItem;
             g_column_dropped = ((const NMHEADERA *)lp)->iButton;
@@ -249,6 +252,50 @@ int main(void)
         pick.state = 0;
         SendMessageA(g_list, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&pick);
         CHECK(g_changes > was, "nor does dropping it go unsaid");
+    }
+
+    /* A letter picks the next row whose name starts with it, whatever the
+     * case, and the same letter again goes on to the next one; a letter no
+     * name starts with leaves the pick where it is. The Open dialog of
+     * Office does this in its file list: B picks beta. */
+    {
+        HWND lw = CreateWindowExA(0, "weenviews", "letters",
+                                  WS_POPUP | WS_VISIBLE, 0, 0, 300, 120, NULL,
+                                  NULL, NULL, NULL);
+        HWND lv = CreateWindowExA(0, WC_LISTVIEWA, "",
+                                  WS_CHILD | WS_VISIBLE | LVS_LIST |
+                                      LVS_SINGLESEL,
+                                  0, 0, 280, 100, lw, (HMENU)(UINT_PTR)8,
+                                  NULL, NULL);
+        const char *names[] = { "My Pictures", "alpha", "beta", "Bravo" };
+        LVITEMA it;
+        int was;
+        for (int i = 0; i < 4; i++) {
+            memset(&it, 0, sizeof(it));
+            it.mask = LVIF_TEXT;
+            it.iItem = i;
+            it.pszText = (char *)names[i];
+            SendMessageA(lv, LVM_INSERTITEMA, 0, (LPARAM)&it);
+        }
+        was = g_letter_changes;
+        SendMessageA(lv, WM_CHAR, 'B', 0);
+        CHECK(SendMessageA(lv, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED) == 2,
+              "B picks beta, the first name starting with b");
+        CHECK(g_letter_changes > was, "and the parent is told");
+        SendMessageA(lv, WM_CHAR, 'b', 0);
+        CHECK(SendMessageA(lv, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED) == 3,
+              "b again goes on to Bravo");
+        SendMessageA(lv, WM_CHAR, 'b', 0);
+        CHECK(SendMessageA(lv, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED) == 2,
+              "and round to beta");
+        SendMessageA(lv, WM_CHAR, 'z', 0);
+        CHECK(SendMessageA(lv, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED) == 2,
+              "a letter no name starts with moves nothing");
+        DestroyWindow(lw);
+        /* what the window going leaves behind, not for the tests below */
+        MSG m;
+        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE))
+            DispatchMessageA(&m);
     }
 
     /* A name too long for its column says itself in full when the pointer

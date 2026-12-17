@@ -4,6 +4,7 @@
  * comctl32 for the layout arithmetic, its uitools for the parts — because the
  * point is to land on the same pixels, not merely to look similar. */
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -6506,6 +6507,34 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             lv_bring_into_view(wnd, l, l->sel - 1);
         InvalidateRect(wnd, NULL, FALSE);
         notify_parent(wnd, LVN_ITEMCHANGED);
+        }
+        return 0;
+
+    case WM_CHAR:
+        /* A letter picks the next row whose name starts with it, from the
+         * one after the caret round to the caret: a second press of the same
+         * letter goes on to the next such row. Windows also gathers letters
+         * typed quickly into a longer prefix; one letter is all this does. */
+        l = list_of(wnd);
+        if (!l || l->nrow == 0 || wp < 0x20 || wp > 0xff)
+            return 0;
+        lv_edit_wait_cancel(wnd, l);
+        {
+            int start = l->focus; /* 1-based, so the row after the caret */
+            for (int k = 0; k < l->nrow; k++) {
+                int i = (start + k) % l->nrow;
+                const char *t = l->row[i].text[0];
+                if (!t || tolower((unsigned char)t[0]) != tolower((int)wp))
+                    continue;
+                l->sel = l->focus = i + 1;
+                lv_select_one(l, i);
+                l->anchor = l->sel;
+                ween_ui_focus_cues = 1;
+                lv_bring_into_view(wnd, l, i);
+                InvalidateRect(wnd, NULL, FALSE);
+                notify_parent(wnd, LVN_ITEMCHANGED);
+                break;
+            }
         }
         return 0;
 

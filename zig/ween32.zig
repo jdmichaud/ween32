@@ -1572,6 +1572,7 @@ pub const TVN_SELCHANGEDA = (0 - 402);
 pub const TVN_ITEMEXPANDINGA = (0 - 405);
 pub const TVN_ITEMEXPANDEDA = (0 - 406);
 pub const NM_DBLCLK = (0 - 3);
+pub const NM_RETURN = (0 - 4);
 pub const LVN_ITEMCHANGED = (0 - 101);
 pub const LVN_COLUMNCLICK = (0 - 108);
 pub const LVN_BEGINLABELEDITA = (0 - 105);
