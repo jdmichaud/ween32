@@ -1044,25 +1044,36 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
      * font's ascent and descent, not by the strike's own cell, which for a
      * bitmap face is a row taller. A paragraph in a dialog is where the two
      * part company. */
-    if ((format & DT_WORDBREAK) && !(format & DT_SINGLELINE) &&
-        rect->right > rect->left && tw > rect->right - rect->left) {
+    /* A line feed ends a line whenever the text is not told to stay on
+     * one, with or without DT_WORDBREAK and however short the text: "Select
+     * an icon to\nsee a preview." is two lines in a box that would hold it
+     * as one (Office's New dialog). */
+    int breaks = 0;
+    for (int k = 0; k < len && !(format & DT_SINGLELINE); k++)
+        if (text[k] == '\n' || text[k] == '\r')
+            breaks = 1;
+    int wrap = (format & DT_WORDBREAK) && !(format & DT_SINGLELINE) &&
+               rect->right > rect->left && tw > rect->right - rect->left;
+    if (breaks || wrap) {
         int avail = rect->right - rect->left;
         int step = f->ascent - f->descent > 0 ? f->ascent - f->descent : th;
         int at = 0, line = 0, widest = 0;
         RECT one = *rect;
         while (at < len) {
-            int take = 0, last_space = -1, i;
+            int take = 0, last_space = -1, i, hard = 0;
             for (i = at; i < len; i++) {
-                if (text[i] == '\n') {
-                    last_space = i;
+                if (text[i] == '\n' || text[i] == '\r') {
+                    hard = 1;
                     break;
                 }
-                if (ween_strike_text_extent_w(f, text + at, i - at + 1) > avail)
+                if (wrap &&
+                    ween_strike_text_extent_w(f, text + at, i - at + 1) > avail)
                     break;
                 if (text[i] == ' ')
                     last_space = i;
             }
-            take = i >= len            ? len - at
+            take = hard                ? i - at
+                   : i >= len          ? len - at
                    : last_space > at   ? last_space - at
                                        : (i > at ? i - at : 1);
             one.top = rect->top + line * step;
@@ -1072,13 +1083,20 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
                 if (lw > widest)
                     widest = lw;
             }
-            if (!(format & DT_CALCRECT))
+            if (!(format & DT_CALCRECT) && take > 0)
                 DrawTextW(dc, text + at, take, &one,
                           (format & ~DT_WORDBREAK) | DT_SINGLELINE |
                               DT_NOPREFIX);
             at += take;
-            while (at < len && (text[at] == ' ' || text[at] == '\n'))
-                at++;
+            if (hard) { /* the break itself, CR LF counting as one */
+                if (at < len && text[at] == '\r')
+                    at++;
+                if (at < len && text[at] == '\n')
+                    at++;
+            } else {
+                while (at < len && text[at] == ' ')
+                    at++;
+            }
             line++;
         }
         if (format & DT_CALCRECT) {

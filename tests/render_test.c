@@ -208,6 +208,19 @@ static void test_drawtext_calcrect(void)
     int ph = DrawTextA(&dc, "one two three", -1, &p, DT_CALCRECT | DT_WORDBREAK);
     CHECK(ph > h && p.bottom == ph, "a broken paragraph is the height of its lines");
     CHECK(p.right > 0 && p.right <= 40, "and as wide as its widest line");
+
+    /* A line feed ends a line in a box that would hold the whole text, with
+     * DT_WORDBREAK or without it; DT_SINGLELINE keeps one line. */
+    RECT wide = { 0, 0, 400, 0 };
+    int two = DrawTextA(&dc, "ab\ncd", -1, &wide, DT_CALCRECT | DT_WORDBREAK);
+    CHECK(two == 2 * ph / 3 && wide.bottom == two,
+          "a line feed breaks a short text into two lines");
+    RECT plain = { 0, 0, 400, 0 };
+    CHECK(DrawTextA(&dc, "ab\r\ncd", -1, &plain, DT_CALCRECT) == two,
+          "without DT_WORDBREAK too, CR LF counting as one break");
+    RECT one = { 0, 0, 400, 0 };
+    CHECK(DrawTextA(&dc, "ab\ncd", -1, &one, DT_CALCRECT | DT_SINGLELINE) == h,
+          "DT_SINGLELINE keeps it on one line");
     ween_surface_free(&s);
 }
 
