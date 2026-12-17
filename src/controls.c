@@ -844,6 +844,9 @@ typedef struct {
     int undo_caret;
     int first_visible; /* the top line of a multiline field, once scrolled */
     int sb_grab; /* where in the scroll bar's thumb a drag took hold, or -1 */
+    /* What a password field shows for each character: '*' for a single-line
+     * field made with ES_PASSWORD, 0 for a field that shows its text */
+    char password;
 } ween_edit;
 
 /* The blink is in ween_internal.h: both text controls run the same timer at
@@ -867,11 +870,31 @@ static ween_edit *edit_state(HWND w)
         if (e) { /* no margin of its own until the application says */
             e->left_margin = e->right_margin = -1;
             e->sb_grab = -1;
+            if ((w->style & ES_PASSWORD) && !(w->style & ES_MULTILINE))
+                e->password = '*';
         }
         w->ctl = e;
         w->ctl_free = edit_ctl_free;
     }
     return w->ctl;
+}
+
+/* What the field shows of its text: the text itself, or for a password field
+ * as many of its password character, in `buf` (cut to the buffer, which a
+ * password is far from filling). Everything that measures the text -- the
+ * drawing, the caret, a click -- measures this. */
+static const char *edit_shown(HWND wnd, char *buf, size_t cap)
+{
+    ween_edit *e = edit_state(wnd);
+    size_t n;
+    if (!e || !e->password)
+        return wnd->text;
+    n = strlen(wnd->text);
+    if (n >= cap)
+        n = cap - 1;
+    memset(buf, e->password, n);
+    buf[n] = 0;
+    return buf;
 }
 
 /* ---- lines -----------------------------------------------------------
@@ -998,7 +1021,9 @@ static int edit_text_x(HWND wnd)
         int rmargin = m && m->right_margin >= 0 ? m->right_margin
                                                 : edit_default_margin(wnd);
         int sb = (wnd->style & WS_VSCROLL) ? ween_scroll_metric() : 0;
-        int tw = ween_strike_text_width(f, wnd->text, (int)strlen(wnd->text));
+        char masked[1024];
+        const char *shown = edit_shown(wnd, masked, sizeof(masked));
+        int tw = ween_strike_text_width(f, shown, (int)strlen(shown));
         int inset = ween_border_width(wnd) ? 1 : 0;
         RECT cr;
         int room;
@@ -1017,11 +1042,13 @@ static int edit_text_x(HWND wnd)
 static int edit_index_at(HWND wnd, int x)
 {
     const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
-    int len = (int)strlen(wnd->text), best = 0, bestd = 1 << 30;
+    char masked[1024];
+    const char *shown = edit_shown(wnd, masked, sizeof(masked));
+    int len = (int)strlen(shown), best = 0, bestd = 1 << 30;
     if (!f)
         return 0;
     for (int i = 0; i <= len; i++) {
-        int pen = ween_strike_pen(f, wnd->text, i);
+        int pen = ween_strike_pen(f, shown, i);
         int d = pen > x ? pen - x : x - pen;
         if (d < bestd) {
             bestd = d;
@@ -1116,7 +1143,9 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     int ox, oy, line = f ? f->ascent - f->descent : 13;
     int multi = (wnd->style & ES_MULTILINE) != 0;
     int sb = (wnd->style & WS_VSCROLL) ? ween_scroll_metric() : 0;
-    const char *p = wnd->text;
+    char masked[1024];
+    const char *shown = edit_shown(wnd, masked, sizeof(masked));
+    const char *p = shown;
 
     ween_client_origin(wnd, &ox, &oy);
     FillRect(dc, &r, GetSysColorBrush((wnd->style & WS_DISABLED) ||
@@ -1164,7 +1193,7 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         /* A scrolled field starts at its top visible line, and stops at the
          * bottom of itself rather than drawing on past it. */
         if (multi && e && e->first_visible > 0)
-            p = wnd->text + ween_text_line_start(wnd->text, e->first_visible);
+            p = shown + ween_text_line_start(shown, e->first_visible);
         while (*p) {
             if (multi && ty + line > cr.bottom - inset)
                 break;
@@ -1176,7 +1205,7 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
                 /* the selected run sits on a highlight bar, in its colour --
                  * on every line it crosses, since a selection in a field of
                  * many lines is one run through the whole text */
-                int off = (int)(p - wnd->text);
+                int off = (int)(p - shown);
                 int a = from - off, b = to - off;
                 if (a < 0)
                     a = 0;
@@ -1211,9 +1240,9 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     if (f && ween_focus_get() == wnd && !(wnd->style & WS_DISABLED)) {
         ween_edit *e = edit_state(wnd);
         if (e && e->caret_on && wnd->caret_hidden <= 0) {
-            int row = multi ? ween_text_line_from_char(wnd->text, e->caret) : 0;
-            int start = multi ? ween_text_line_start(wnd->text, row) : 0;
-            int cx = tx + ween_strike_pen(f, wnd->text + start,
+            int row = multi ? ween_text_line_from_char(shown, e->caret) : 0;
+            int start = multi ? ween_text_line_start(shown, row) : 0;
+            int cx = tx + ween_strike_pen(f, shown + start,
                                           e->caret - start);
             int cy = inset + (row - (multi && e ? e->first_visible : 0)) * line;
             RECT cr;
@@ -1442,9 +1471,13 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             at--;
         row = multi ? ween_text_line_from_char(wnd->text, at) : 0;
         start = multi ? ween_text_line_start(wnd->text, row) : 0;
-        x = edit_text_x(wnd) +
-            (pf ? ween_strike_pen(pf, wnd->text + start, at - start)
-                : at - start);
+        {
+            char masked[1024];
+            const char *shown = edit_shown(wnd, masked, sizeof(masked));
+            x = edit_text_x(wnd) +
+                (pf ? ween_strike_pen(pf, shown + start, at - start)
+                    : at - start);
+        }
         y = (ween_border_width(wnd) ? 1 : 0) +
             (row - (multi && e ? e->first_visible : 0)) * line;
         return (LRESULT)MAKELONG((short)x, (short)y);
@@ -1544,6 +1577,15 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (e)
             e->limit = (int)wp;
         return 0;
+    case EM_SETPASSWORDCHAR:
+        /* a field of many lines shows its text whatever it is told */
+        if (e && !(wnd->style & ES_MULTILINE)) {
+            e->password = (char)wp;
+            InvalidateRect(wnd, NULL, FALSE);
+        }
+        return 0;
+    case EM_GETPASSWORDCHAR:
+        return e ? (unsigned char)e->password : 0;
     case EM_SETREADONLY:
         /* The style bit is what the rest of the control reads: a read-only
          * field takes no typing and is painted on the face colour. */
@@ -1755,7 +1797,11 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_COPY:
     case WM_CUT: {
-        char *sel = e ? edit_selected_text(wnd, e) : NULL;
+        char *sel;
+        /* a password is not given away to the clipboard */
+        if (e && e->password)
+            return 0;
+        sel = e ? edit_selected_text(wnd, e) : NULL;
         if (!sel)
             return 0;
         if (!ween_clipboard_put_text(wnd, sel))

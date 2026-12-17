@@ -637,6 +637,10 @@ typedef struct {
 #define EM_EMPTYUNDOBUFFER 0x00CD
 #define EM_GETFIRSTVISIBLELINE 0x00CE
 #define EM_SETREADONLY 0x00CF
+/* The character a field of ES_PASSWORD shows in place of each one typed: an
+ * asterisk unless the program names another; 0 shows the text itself. */
+#define EM_SETPASSWORDCHAR 0x00CC
+#define EM_GETPASSWORDCHAR 0x00D2
 #define EM_SETLIMITTEXT EM_LIMITTEXT
 /* The formatting rectangle: the box inside a control that the text is laid
  * out in, which is not the client rectangle and need not fill it. An EDIT and

@@ -709,6 +709,40 @@ int main(void)
         DestroyWindow(box);
     }
 
+    /* ---- a password ---- */
+    /* A field made with ES_PASSWORD keeps what is typed and shows an asterisk
+     * for each character, so the caret stands where the asterisks end; it
+     * gives nothing to the clipboard. EM_SETPASSWORDCHAR 0 shows the text. */
+    {
+        HWND box = CreateWindowExA(0, "weenedit", "password",
+                                   WS_POPUP | WS_VISIBLE, 0, 0, 200, 100,
+                                   NULL, NULL, NULL, NULL);
+        HWND pw = CreateWindowExA(0, "EDIT", "", WS_CHILD | WS_VISIBLE |
+                                                     ES_PASSWORD,
+                                  10, 10, 150, 20, box,
+                                  (HMENU)(UINT_PTR)12, NULL, NULL);
+        LRESULT masked, plain;
+        SetFocus(pw);
+        typed(pw, "iii");
+        CHECK(strcmp(text_of(pw), "iii") == 0, "a password keeps what is typed");
+        CHECK(SendMessageA(pw, EM_GETPASSWORDCHAR, 0, 0) == '*',
+              "and shows asterisks");
+        masked = SendMessageA(pw, EM_POSFROMCHAR, 2, 0);
+        SendMessageA(pw, EM_SETPASSWORDCHAR, 0, 0);
+        plain = SendMessageA(pw, EM_POSFROMCHAR, 2, 0);
+        CHECK((short)LOWORD(masked) > (short)LOWORD(plain),
+              "measured as asterisks, wider than i");
+        SendMessageA(pw, EM_SETPASSWORDCHAR, '*', 0);
+        OpenClipboard(box);
+        EmptyClipboard();
+        CloseClipboard();
+        SendMessageA(pw, EM_SETSEL, 0, -1);
+        SendMessageA(pw, WM_COPY, 0, 0);
+        CHECK(!IsClipboardFormatAvailable(CF_TEXT),
+              "and a copy gives nothing away");
+        DestroyWindow(box);
+    }
+
     if (g_failures) {
         printf("%d failure(s)\n", g_failures);
         return 1;
