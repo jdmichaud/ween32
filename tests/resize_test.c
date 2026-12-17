@@ -50,6 +50,45 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 }
 
+static int g_moves, g_move_x, g_move_y;
+
+static LRESULT CALLBACK move_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_MOVE) {
+        g_moves++;
+        g_move_x = (short)LOWORD(lp);
+        g_move_y = (short)HIWORD(lp);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+/* Moved, a window hears WM_MOVE with where its client area begins; moved
+ * nowhere, it hears nothing. */
+static void test_move(void)
+{
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = move_proc;
+    wc.lpszClassName = "weenmove";
+    RegisterClassA(&wc);
+    HWND pop = CreateWindowExA(WS_EX_TOOLWINDOW, "weenmove", "", WS_POPUP, 10,
+                               20, 120, 100, NULL, NULL, NULL, NULL);
+    g_moves = 0;
+    MoveWindow(pop, 300, 200, 120, 100, FALSE);
+    CHECK(g_moves == 1 && g_move_x == 300 && g_move_y == 200,
+          "a popup moved hears WM_MOVE with its new client origin");
+    MoveWindow(pop, 300, 200, 130, 100, FALSE);
+    CHECK(g_moves == 1, "and only resized, no WM_MOVE");
+    HWND child = CreateWindowExA(0, "weenmove", "", WS_CHILD | WS_BORDER, 0, 0,
+                                 20, 20, pop, NULL, NULL, NULL);
+    g_moves = 0;
+    MoveWindow(child, 5, 7, 20, 20, FALSE);
+    CHECK(g_moves == 1 && g_move_x == 6 && g_move_y == 8,
+          "a child's, inside its border, in its parent's client area");
+    DestroyWindow(pop);
+}
+
 static void mouse(ween_ev_kind kind, int x, int y)
 {
     ween_event ev;
@@ -97,6 +136,8 @@ int main(void)
     CHECK(g_sized == 1, "creating the window was itself a WM_SIZE");
     CHECK(g_first_w == cr.right && g_first_h == cr.bottom,
           "reporting the client area, so children can be laid out in it");
+
+    test_move();
 
     MSG msg;
     while (GetMessageA(&msg, NULL, 0, 0))

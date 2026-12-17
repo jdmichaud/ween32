@@ -1302,11 +1302,23 @@ BOOL MoveWindow(HWND wnd, int x, int y, int w, int h, BOOL repaint)
      * bookkeeping: the window system is the thing that knows where it is,
      * and a popup put up once and moved afterwards — a box under a field
      * that follows it — would otherwise stay where it was made. */
-    if (!wnd->parent && (x != wnd->x || y != wnd->y) && wnd->backend_win &&
-        ween_active_backend && ween_active_backend->move_by)
+    int moved_to = x != wnd->x || y != wnd->y;
+    if (!wnd->parent && moved_to && wnd->backend_win && ween_active_backend &&
+        ween_active_backend->move_by)
         ween_active_backend->move_by(wnd->backend_win, x - wnd->x, y - wnd->y);
     wnd->x = x;
     wnd->y = y;
+    /* win32 tells a window it moved, before it tells it its new size: WM_MOVE
+     * with where its client area now begins, on the screen for a top-level
+     * and in its parent's client area for a child. A window that keeps its
+     * own place -- a floating toolbar hit-testing its close box -- otherwise
+     * goes on believing it is where it was made. */
+    if (moved_to) {
+        int ox, oy;
+        own_client_origin(wnd, &ox, &oy);
+        SendMessageA(wnd, WM_MOVE, 0,
+                     MAKELPARAM((WORD)(short)(x + ox), (WORD)(short)(y + oy)));
+    }
     if (!wnd->parent && (w != wnd->w || h != wnd->h)) {
         resize_top(wnd, w, h);
         if (ween_active_backend && ween_active_backend->resize)
