@@ -128,6 +128,22 @@ pub const DRAWITEMSTRUCT = extern struct {
     itemData: UINT_PTR,
 };
 
+pub const LVITEMA = extern struct {
+    mask: UINT = 0,
+    iItem: c_int = 0,
+    iSubItem: c_int = 0,
+    state: UINT = 0,
+    stateMask: UINT = 0,
+    pszText: ?[*:0]u8 = null,
+    cchTextMax: c_int = 0,
+    iImage: c_int = 0,
+    lParam: LPARAM = 0,
+    iIndent: c_int = 0,
+    iGroupId: c_int = 0,
+    cColumns: UINT = 0,
+    puColumns: ?*UINT = null,
+};
+
 pub const NMHDR = extern struct {
     hwndFrom: HWND,
     idFrom: UINT_PTR,
@@ -1097,6 +1113,7 @@ pub const LBN_DBLCLK = 2;
 pub const CBS_SIMPLE = 0x0001;
 pub const CBS_DROPDOWN = 0x0002;
 pub const CBS_DROPDOWNLIST = 0x0003;
+pub const CBS_OWNERDRAWFIXED = 0x0010;
 pub const CB_ADDSTRING = 0x0143;
 pub const CB_DELETESTRING = 0x0144;
 pub const CB_GETCOUNT = 0x0146;
@@ -1435,6 +1452,7 @@ pub const LVS_SMALLICON = 0x0002;
 pub const LVS_LIST = 0x0003;
 pub const LVS_TYPEMASK = 0x0003;
 pub const LVS_SINGLESEL = 0x0004;
+pub const LVS_SHAREIMAGELISTS = 0x0040;
 pub const LVS_SHOWSELALWAYS = 0x0008;
 pub const LVS_EDITLABELS = 0x0200;
 pub const LVIF_TEXT = 0x0001;
@@ -1471,6 +1489,7 @@ pub const LVCF_TEXT = 0x0004;
 pub const LVM_FIRST = 0x1000;
 pub const LVM_INSERTCOLUMNA = (LVM_FIRST + 27);
 pub const LVM_INSERTITEMA = (LVM_FIRST + 7);
+pub const LVM_GETITEMA = (LVM_FIRST + 5);
 pub const LVM_SETIMAGELIST = (LVM_FIRST + 3);
 pub const LVM_DELETEALLITEMS = (LVM_FIRST + 9);
 pub const LVM_GETITEMCOUNT = (LVM_FIRST + 4);
@@ -1650,6 +1669,7 @@ pub const ODA_SELECT = 0x0002;
 pub const ODS_SELECTED = 0x0001;
 pub const ODS_DISABLED = 0x0004;
 pub const ODS_FOCUS = 0x0010;
+pub const ODS_COMBOBOXEDIT = 0x1000;
 pub const ODT_LISTBOX = 2;
 pub const HTNOWHERE = 0;
 pub const HTCLIENT = 1;

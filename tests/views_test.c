@@ -38,6 +38,7 @@ static LRESULT CALLBACK sub_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 
 static HWND g_list, g_tree;
 static int g_returns; /* Enter over the list, which is what opens a row */
+static int g_changes; /* LVN_ITEMCHANGED from the list */
 static int g_column_clicked = -1;
 static int g_column_dragged = -1, g_column_dropped = -1;
 /* what the tree said it was about to open, and how many times it said so */
@@ -70,6 +71,8 @@ static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             g_column_clicked = ((const NMLISTVIEW *)lp)->iSubItem;
         if (nm->code == NM_RETURN && nm->hwndFrom == g_list)
             g_returns++;
+        if (nm->code == LVN_ITEMCHANGED && nm->hwndFrom == g_list)
+            g_changes++;
         if (nm->code == HDN_ENDDRAG) {
             g_column_dragged = ((const NMHEADERA *)lp)->iItem;
             g_column_dropped = ((const NMHEADERA *)lp)->iButton;
@@ -227,6 +230,25 @@ int main(void)
             .mask = LVIF_STATE, .state = 0, .stateMask = LVIS_SELECTED });
         SendMessageA(g_list, WM_KEYDOWN, VK_RETURN, 0);
         CHECK(g_returns == 1, "and says nothing when nothing is picked");
+    }
+
+    /* A row picked by the program is told to the parent as one picked by
+     * the user is: comctl32 sends LVN_ITEMCHANGED for LVM_SETITEMSTATE, and
+     * a dialog that enables its Open button on a selection counts on it.
+     * Asking for the state a row already has changes nothing and says
+     * nothing. */
+    {
+        LVITEMA pick = { .mask = LVIF_STATE, .state = LVIS_SELECTED,
+                         .stateMask = LVIS_SELECTED };
+        int was = g_changes;
+        SendMessageA(g_list, LVM_SETITEMSTATE, 0, (LPARAM)&pick);
+        CHECK(g_changes > was, "a row picked by the program is told");
+        was = g_changes;
+        SendMessageA(g_list, LVM_SETITEMSTATE, 0, (LPARAM)&pick);
+        CHECK(g_changes == was, "and picking it again says nothing");
+        pick.state = 0;
+        SendMessageA(g_list, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&pick);
+        CHECK(g_changes > was, "nor does dropping it go unsaid");
     }
 
     /* A name too long for its column says itself in full when the pointer

@@ -7129,15 +7129,21 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         from = at < 0 ? 0 : at;
         to = at < 0 ? l->nrow - 1 : at;
         if (item->stateMask & LVIS_SELECTED) {
-            int on = (item->state & LVIS_SELECTED) != 0;
+            int on = (item->state & LVIS_SELECTED) != 0, changed = 0;
             for (int i = from; i <= to && i < l->nrow; i++)
-                if (i >= 0)
+                if (i >= 0) {
+                    changed |= l->row[i].selected != on;
                     l->row[i].selected = on;
+                }
             if (on && at >= 0)
                 l->sel = at + 1;
             else if (!on)
                 l->sel = at < 0 ? 0 : l->sel;
             InvalidateRect(wnd, NULL, FALSE);
+            /* told to the parent as comctl32 tells it, a program's pick
+             * the same as the user's -- and only when something moved */
+            if (changed)
+                notify_parent(wnd, LVN_ITEMCHANGED);
         }
         if (item->stateMask & LVIS_FOCUSED) {
             if (item->state & LVIS_FOCUSED)
