@@ -297,11 +297,16 @@ typedef struct ween_gdiobj {
     /* WEEN_OBJ_BITMAP made with one bit a pixel: its pixels are black (0)
      * and white (1), and a brush made from it draws in a DC's colours. */
     int is_mono;
-    /* WEEN_OBJ_BRUSH from CreatePatternBrush: eight by eight pixels, tiled
-     * from the brush origin. A monochrome pattern keeps its bits, 1 for
-     * the background colour, and takes its colours from the DC it fills. */
+    /* WEEN_OBJ_BRUSH from CreatePatternBrush: the bitmap, tiled from the
+     * brush origin. An eight by eight one is in `pattern`; a bitmap of any
+     * other size, which win32 tiles whole since NT, is in `tile`, `tile_w`
+     * by `tile_h`, owned by the brush. A monochrome pattern keeps its
+     * bits, 1 for the background colour, and takes its colours from the DC
+     * it fills. */
     int is_pattern;
     ween_color pattern[64];
+    ween_color *tile;
+    int tile_w, tile_h;
     int is_static;            /* stock/system object: DeleteObject is a no-op */
 } ween_gdiobj;
 

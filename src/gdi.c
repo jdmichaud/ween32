@@ -123,7 +123,26 @@ HBRUSH CreatePatternBrush(HBITMAP bmp)
                 bmp->bitmap.px[(size_t)(y % bmp->bitmap.h) * bmp->bitmap.w +
                                x % bmp->bitmap.w];
     b->color = b->pattern[0];
+    if (bmp->bitmap.w != 8 || bmp->bitmap.h != 8) {
+        size_t n = (size_t)bmp->bitmap.w * bmp->bitmap.h;
+        b->tile = malloc(n * sizeof(*b->tile));
+        if (!b->tile) {
+            free(b);
+            return NULL;
+        }
+        memcpy(b->tile, bmp->bitmap.px, n * sizeof(*b->tile));
+        b->tile_w = bmp->bitmap.w;
+        b->tile_h = bmp->bitmap.h;
+    }
     return b;
+}
+
+/* How far into a tile of `n` a pixel `d` from its origin falls, the
+ * origin being anywhere. */
+static int tile_at(int d, int n)
+{
+    int r = d % n;
+    return r < 0 ? r + n : r;
 }
 
 /* Where a pattern starts, in the window: the pixel that takes the top-left
@@ -154,7 +173,12 @@ void ween_brush_fill(const struct ween_dc *dc, int x, int y, int w, int h,
     int ax = dc->org_x + dc->brush_org_x, ay = dc->org_y + dc->brush_org_y;
     for (int py = y; py < y + h; py++)
         for (int px = x; px < x + w; px++) {
-            ween_color c = brush->pattern[((py - ay) & 7) * 8 + ((px - ax) & 7)];
+            ween_color c =
+                brush->tile
+                    ? brush->tile[(size_t)tile_at(py - ay, brush->tile_h) *
+                                      brush->tile_w +
+                                  tile_at(px - ax, brush->tile_w)]
+                    : brush->pattern[((py - ay) & 7) * 8 + ((px - ax) & 7)];
             if (brush->is_mono)
                 c = c == WEEN_WHITE ? bg : fg;
             ween_surface_pixel(dc->s, px, py, c);
@@ -335,6 +359,7 @@ BOOL DeleteObject(HGDIOBJ obj)
         return TRUE;
     if (obj->kind == WEEN_OBJ_BITMAP)
         ween_surface_free(&obj->bitmap);
+    free(obj->tile);
     free(obj);
     return TRUE;
 }

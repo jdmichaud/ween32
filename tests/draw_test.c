@@ -383,6 +383,30 @@ static void test_pattern_brush(void)
               "a tile of one dot repeats every 8 pixels from the brush origin");
         DeleteObject(tile);
     }
+    {
+        /* A bitmap of 3 x 2, red at (0, 0) and white elsewhere, tiled whole
+         * from (1, 0), as NT tiles a brush of any size: red falls every 3
+         * pixels across and every 2 down. */
+        static const unsigned char px[3 * 2 * 3] = {
+            0, 0, 255, 255, 255, 255, 255, 255, 255,
+            255, 255, 255, 255, 255, 255, 255, 255, 255};
+        HBITMAP small = CreateBitmap(3, 2, 1, 24, px);
+        HBRUSH tile = CreatePatternBrush(small);
+        int x, y, red = 0, placed = 1;
+        DeleteObject(small);
+        SetBrushOrgEx(dc, 1, 0, NULL);
+        FillRect(dc, &r, tile);
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 16; x++)
+                if (GetPixel(dc, x, y) == RGB(255, 0, 0)) {
+                    red++;
+                    placed = placed && x % 3 == 1 && y % 2 == 0;
+                }
+        CHECK(red == 5 * 8 && placed,
+              "a bitmap of 3 x 2 is tiled whole, not cut to 8 x 8");
+        DeleteObject(tile);
+        SetBrushOrgEx(dc, 0, 0, NULL);
+    }
     DeleteDC(dc);
 }
 
