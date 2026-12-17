@@ -8663,6 +8663,23 @@ static int toolbar_hit(HWND wnd, ween_toolbar *tb, int x, int y, int *on_arrow)
     return -1;
 }
 
+/* Checks button `i` of a check group and unchecks the others of its group:
+ * the buttons on either side of it that are TBSTYLE_GROUP too, up to the
+ * first one that is not. */
+static void toolbar_check_group(ween_toolbar *tb, int i)
+{
+    tb->btn[i].state |= TBSTATE_CHECKED;
+    for (int j = i - 1; j >= 0 && (tb->btn[j].style & TBSTYLE_GROUP); j--)
+        tb->btn[j].state &= ~TBSTATE_CHECKED;
+    for (int j = i + 1; j < tb->count && (tb->btn[j].style & TBSTYLE_GROUP); j++)
+        tb->btn[j].state &= ~TBSTATE_CHECKED;
+}
+
+static int toolbar_in_check_group(const ween_tbbutton *b)
+{
+    return (b->style & TBSTYLE_CHECKGROUP) == TBSTYLE_CHECKGROUP;
+}
+
 static void toolbar_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
 {
     ween_toolbar *tb = toolbar_of(wnd);
@@ -9253,7 +9270,10 @@ static LRESULT toolbar_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         for (int i = 0; tb && i < tb->count; i++) {
             if (tb->btn[i].id != (int)wp)
                 continue;
-            if (LOWORD(lp))
+            if (bit == TBSTATE_CHECKED && LOWORD(lp) &&
+                toolbar_in_check_group(&tb->btn[i]))
+                toolbar_check_group(tb, i);
+            else if (LOWORD(lp))
                 tb->btn[i].state |= bit;
             else
                 tb->btn[i].state &= ~bit;
@@ -9431,7 +9451,10 @@ static LRESULT toolbar_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             toolbar_notify_dropdown(wnd, tb, i);
             return 0;
         }
-        if (tb->btn[i].style & TBSTYLE_CHECK)
+        /* a button of a check group stays checked when pressed again */
+        if (toolbar_in_check_group(&tb->btn[i]))
+            toolbar_check_group(tb, i);
+        else if (tb->btn[i].style & TBSTYLE_CHECK)
             tb->btn[i].state ^= TBSTATE_CHECKED;
         if (wnd->parent)
             SendMessageA(wnd->parent, WM_COMMAND,

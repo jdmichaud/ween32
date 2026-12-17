@@ -2451,6 +2451,10 @@ typedef struct tagNMTTDISPINFOA {
 #define TBSTYLE_BUTTON 0x0000
 #define TBSTYLE_SEP 0x0001
 #define TBSTYLE_CHECK 0x0002
+/* Buttons side by side that are each a TBSTYLE_GROUP make a group; checking
+ * one of a check group unchecks the others, as radio buttons do. */
+#define TBSTYLE_GROUP 0x0004
+#define TBSTYLE_CHECKGROUP (TBSTYLE_GROUP | TBSTYLE_CHECK)
 #define TBSTYLE_DROPDOWN 0x0008
 /* The same styles by their later names, and the one that says the whole
  * button is the drop-down rather than an arrow half beside it — which is what
@@ -2459,6 +2463,7 @@ typedef struct tagNMTTDISPINFOA {
 #define BTNS_SEP 0x0001
 #define BTNS_CHECK 0x0002
 #define BTNS_GROUP 0x0004
+#define BTNS_CHECKGROUP (BTNS_GROUP | BTNS_CHECK)
 #define BTNS_DROPDOWN 0x0008
 #define BTNS_AUTOSIZE 0x0010
 #define BTNS_NOPREFIX 0x0020

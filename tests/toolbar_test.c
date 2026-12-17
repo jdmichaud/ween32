@@ -682,6 +682,46 @@ int main(void)
         DestroyWindow(raised);
     }
 
+    {
+        /* A check group, as the view buttons of Office's New dialog: the
+         * button pressed is checked and the others of the group are not; a
+         * checked one pressed again stays checked; TB_CHECKBUTTON does the
+         * same. */
+        HWND group = CreateWindowExA(0, TOOLBARCLASSNAMEA, "",
+                                     WS_CHILD | WS_VISIBLE, 0, 25, 120, 28,
+                                     w, NULL, NULL, NULL);
+        TBBUTTON three[3];
+        RECT r;
+        SendMessageA(group, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+        SendMessageA(group, TB_SETBUTTONSIZE, 0, MAKELPARAM(23, 22));
+        memset(three, 0, sizeof(three));
+        for (int i = 0; i < 3; i++) {
+            three[i].iBitmap = -1;
+            three[i].idCommand = 900 + i;
+            three[i].fsState = TBSTATE_ENABLED | (i == 0 ? TBSTATE_CHECKED : 0);
+            three[i].fsStyle = TBSTYLE_CHECKGROUP;
+        }
+        SendMessageA(group, TB_ADDBUTTONSA, 3, (LPARAM)three);
+        SendMessageA(group, TB_GETITEMRECT, 2, (LPARAM)&r);
+        SendMessageA(group, WM_LBUTTONDOWN, MK_LBUTTON,
+                     MAKELPARAM(r.left + 5, r.top + 5));
+        SendMessageA(group, WM_LBUTTONUP, 0, MAKELPARAM(r.left + 5, r.top + 5));
+        CHECK(SendMessageA(group, TB_ISBUTTONCHECKED, 902, 0),
+              "the button of a check group pressed is checked");
+        CHECK(!SendMessageA(group, TB_ISBUTTONCHECKED, 900, 0),
+              "and the one checked before is not");
+        SendMessageA(group, WM_LBUTTONDOWN, MK_LBUTTON,
+                     MAKELPARAM(r.left + 5, r.top + 5));
+        SendMessageA(group, WM_LBUTTONUP, 0, MAKELPARAM(r.left + 5, r.top + 5));
+        CHECK(SendMessageA(group, TB_ISBUTTONCHECKED, 902, 0),
+              "pressed again it stays checked");
+        SendMessageA(group, TB_CHECKBUTTON, 901, MAKELPARAM(TRUE, 0));
+        CHECK(SendMessageA(group, TB_ISBUTTONCHECKED, 901, 0) &&
+                  !SendMessageA(group, TB_ISBUTTONCHECKED, 902, 0),
+              "TB_CHECKBUTTON checks one of the group and unchecks the others");
+        DestroyWindow(group);
+    }
+
     DestroyWindow(w);
 
     /* And each of them carries its own gripper. The handle and the name
