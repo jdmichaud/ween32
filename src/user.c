@@ -5215,11 +5215,12 @@ static LRESULT static_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         }
         FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
-        /* A disabled label is grey text, flat: win32 sets COLOR_GRAYTEXT
-         * rather than embossing it as a button does (Excel 2000's Indent:
-         * on Format Cells, Alignment). */
-        SetTextColor(dc, GetSysColor((wnd->style & WS_DISABLED) ? COLOR_GRAYTEXT
-                                                                : COLOR_BTNTEXT));
+        /* A disabled label is embossed, as a button's caption is: its text
+         * in white a pixel down and to the right, then in grey (Office's
+         * Properties: Template:, on Summary). Excel 2000 draws its own
+         * labels flat, but those are not this control. */
+        int disabled = (wnd->style & WS_DISABLED) != 0;
+        SetTextColor(dc, GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT));
         /* A label wraps at its own width unless it was made not to, which is
          * what SS_LEFT means in win32 and what a paragraph in a dialog needs.
          * SS_SIMPLE and SS_LEFTNOWORDWRAP are the ones that stay on one
@@ -5245,6 +5246,13 @@ static LRESULT static_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         /* Laid out in the whole label, not in whatever part of it was
          * damaged: where a line breaks is a property of the control's width,
          * so a repaint of half of it must not rewrap the words. */
+        if (disabled) {
+            RECT shadow = r;
+            shadow.left++, shadow.top++, shadow.right++, shadow.bottom++;
+            SetTextColor(dc, GetSysColor(COLOR_BTNHIGHLIGHT));
+            DrawTextA(dc, wnd->text, -1, &shadow, fmt);
+            SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+        }
         DrawTextA(dc, wnd->text, -1, &r, fmt);
         EndPaint(wnd, &ps);
         return 0;

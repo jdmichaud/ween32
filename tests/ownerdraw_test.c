@@ -199,12 +199,13 @@ int main(void)
         DestroyWindow(box);
     }
 
-    /* a disabled label is grey text, and no black (win32's static) */
+    /* a disabled label is embossed: grey text over its white shadow, and no
+     * black (win32's static) */
     {
         HWND label = CreateWindowExA(0, "STATIC", "Indent:", WS_CHILD | WS_VISIBLE | WS_DISABLED,
                                      20, 240, 60, 16, host, NULL, NULL, NULL);
         struct ween_wnd *top = ween_top_level((struct ween_wnd *)label);
-        int ox, oy, black = 0, grey = 0;
+        int ox, oy, black = 0, grey = 0, white = 0;
         InvalidateRect(label, NULL, TRUE);
         UpdateWindow(label);
         ween_client_origin(label, &ox, &oy);
@@ -213,8 +214,9 @@ int main(void)
                 ween_color px = top->surface.px[y * top->surface.w + x] & 0xFFFFFF;
                 black += px == 0;
                 grey += px == 0x808080;
+                white += px == 0xFFFFFF;
             }
-        CHECK(black == 0 && grey > 0, "a disabled label is drawn in grey");
+        CHECK(black == 0 && grey > 0 && white > 0, "a disabled label is embossed");
         DestroyWindow(label);
     }
 
