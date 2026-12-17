@@ -161,6 +161,11 @@ pub const NMHDR = extern struct {
     code: UINT,
 };
 
+pub const NMLVDISPINFOA = extern struct {
+    hdr: NMHDR,
+    item: LVITEMA,
+};
+
 pub const NMLISTVIEW = extern struct {
     hdr: NMHDR,
     iItem: c_int,

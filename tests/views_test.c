@@ -1604,6 +1604,21 @@ int main(void)
         if (ed)
             SendMessageA(ed, WM_KEYDOWN, VK_ESCAPE, 0);
 
+        /* F2 renames the row the caret is on, as the shell and the Office
+         * file dialogs do. */
+        {
+            LVITEMA pick = { .mask = LVIF_STATE,
+                             .state = LVIS_SELECTED | LVIS_FOCUSED,
+                             .stateMask = LVIS_SELECTED | LVIS_FOCUSED };
+            HWND f2;
+            SendMessageA(names, LVM_SETITEMSTATE, 0, (LPARAM)&pick);
+            SendMessageA(names, WM_KEYDOWN, VK_F2, 0);
+            f2 = (HWND)(INT_PTR)SendMessageA(names, LVM_GETEDITCONTROL, 0, 0);
+            CHECK(f2 != NULL, "F2 opens the box on the row picked");
+            if (f2)
+                SendMessageA(f2, WM_KEYDOWN, VK_ESCAPE, 0);
+        }
+
         /* A click on the name that is already picked asks to rename it, and
          * the view waits out the double-click time before it does: that
          * second press could be the first half of a double click, and opening

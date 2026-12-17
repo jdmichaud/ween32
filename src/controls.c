@@ -6441,6 +6441,13 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         /* An arrow starts from the caret rather than from the selection: a
          * click on a row's size cell drops the selection but leaves the caret
          * on that row, and the next arrow moves from there. */
+        if (wp == VK_F2) {
+            /* F2 renames the row the caret is on, as a second click on it
+             * does, where labels can be edited at all */
+            if ((wnd->style & LVS_EDITLABELS) && l->focus)
+                lv_begin_edit(wnd, l, l->focus - 1);
+            return 0;
+        }
         if (wp == VK_SPACE && (l->exstyle & LVS_EX_CHECKBOXES) && l->focus &&
             l->row[l->focus - 1].state_img) {
             /* Space turns the box on the row the caret is on, which is how a
