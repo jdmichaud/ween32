@@ -21,7 +21,26 @@ struct ween_imagelist {
     int count, cap;
     ween_color *px;      /* count images, cx*cy each, one after another */
     unsigned char *mask; /* 1 where the pixel is drawn, 0 where it is not */
+    int bits5;           /* ILC_COLOR16: five bits of each channel */
 };
+
+/* Five bits of a channel, widened back to eight as a 16-bit display shows
+ * them: the top bits repeated in the low ones. */
+static unsigned widen5(unsigned v5)
+{
+    return (v5 << 3) | (v5 >> 2);
+}
+
+/* A colour as the list keeps it. */
+static ween_color kept(HIMAGELIST il, ween_color c)
+{
+    if (!il->bits5)
+        return c;
+    ween_color out = c & 0xff000000u;
+    for (int sh = 0; sh < 24; sh += 8)
+        out |= widen5(((c >> sh) & 0xff) >> 3) << sh;
+    return out;
+}
 
 /* ---- bitmaps -------------------------------------------------------------- */
 
@@ -414,7 +433,6 @@ HANDLE LoadImageA(HINSTANCE inst, LPCSTR name, UINT type, int cx, int cy,
 
 HIMAGELIST ImageList_Create(int cx, int cy, UINT flags, int initial, int grow)
 {
-    (void)flags;
     (void)grow;
     if (cx <= 0 || cy <= 0)
         return NULL;
@@ -423,6 +441,7 @@ HIMAGELIST ImageList_Create(int cx, int cy, UINT flags, int initial, int grow)
         return NULL;
     il->cx = cx;
     il->cy = cy;
+    il->bits5 = (flags & ILC_COLORDDB) == ILC_COLOR16;
     if (initial > 0 && !ween_imagelist_reserve(il, initial)) {
         free(il);
         return NULL;
@@ -492,7 +511,7 @@ static void add_one(HIMAGELIST il, HBITMAP bmp, COLORREF transparent, int from)
             ween_color c = inside ? bmp->bitmap.px[(size_t)y * bmp->bitmap.w +
                                                    x0 + x]
                                   : 0;
-            il->px[at] = c;
+            il->px[at] = kept(il, c);
             il->mask[at] = (unsigned char)(inside &&
                                            (transparent == CLR_NONE ||
                                             c != clear));
@@ -536,7 +555,7 @@ int ImageList_AddIcon(HIMAGELIST il, HICON icon)
             size_t at = base + (size_t)y * il->cx + x;
             int inside = x < ic->bitmap.w && y < ic->bitmap.h;
             size_t from = (size_t)y * ic->bitmap.w + x;
-            il->px[at] = inside ? ic->bitmap.px[from] : 0;
+            il->px[at] = inside ? kept(il, ic->bitmap.px[from]) : 0;
             il->mask[at] = (unsigned char)(inside && ic->mask[from]);
         }
     }
@@ -625,7 +644,10 @@ void ween_imagelist_draw(HIMAGELIST il, int index, ween_surface *s, int x,
 
 /* Half way to a colour, which is what a selected icon is: win32 blends the
  * image with COLOR_HIGHLIGHT so the picture goes blue with the row rather
- * than sitting on it in its own colours. ILD_BLEND50, in win32's words. */
+ * than sitting on it in its own colours. ILD_BLEND50, in win32's words. A
+ * 16-bit list blends in its five bits, each halved before they are added:
+ * under the highlight #0A246A, black comes out #001031 and white #7B8CAD
+ * (measured on Office's file list, whose pictures are all 5-bit colours). */
 void ween_imagelist_draw_blend(HIMAGELIST il, int index, ween_surface *s, int x,
                                int y, ween_color c)
 {
@@ -641,7 +663,9 @@ void ween_imagelist_draw_blend(HIMAGELIST il, int index, ween_surface *s, int x,
                 continue;
             for (int sh = 0; sh < 24; sh += 8) {
                 unsigned a = (p >> sh) & 0xff, b = (c >> sh) & 0xff;
-                out |= ((a + b) / 2) << sh;
+                out |= (il->bits5 ? widen5((a >> 4) + (b >> 4))
+                                  : (a + b) / 2)
+                       << sh;
             }
             ween_surface_pixel(s, x + ix, y + iy, out);
         }
@@ -673,10 +697,15 @@ void ween_imagelist_draw_mono(HIMAGELIST il, int index, ween_surface *s, int x,
 
 BOOL ImageList_Draw(HIMAGELIST il, int index, HDC dc, int x, int y, UINT style)
 {
-    (void)style; /* ILD_NORMAL and ILD_TRANSPARENT are the same here: the mask
-                  * decides, and there is no background to fill against */
+    /* ILD_NORMAL and ILD_TRANSPARENT are the same here: the mask decides,
+     * and there is no background to fill against */
     if (!dc || !il)
         return FALSE;
-    ween_imagelist_draw(il, index, dc->s, dc->org_x + x, dc->org_y + y);
+    if (style & ILD_BLEND50)
+        ween_imagelist_draw_blend(il, index, dc->s, dc->org_x + x,
+                                  dc->org_y + y,
+                                  ween_cr_to_px(GetSysColor(COLOR_HIGHLIGHT)));
+    else
+        ween_imagelist_draw(il, index, dc->s, dc->org_x + x, dc->org_y + y);
     return TRUE;
 }

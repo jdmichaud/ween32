@@ -1497,6 +1497,37 @@ int main(void)
         DestroyWindow(mw);
     }
 
+    /* LVM_GETTOPINDEX: the row at the top of a report, which scrolling
+     * moves. */
+    {
+        HWND tw = CreateWindowExA(0, "weenviews", "top", WS_POPUP | WS_VISIBLE,
+                                  0, 0, 200, 100, NULL, NULL, NULL, NULL);
+        HWND rep = CreateWindowExA(0, WC_LISTVIEWA, "",
+                                   WS_CHILD | WS_VISIBLE | LVS_REPORT |
+                                       LVS_NOCOLUMNHEADER,
+                                   0, 0, 180, 60, tw, (HMENU)(UINT_PTR)8,
+                                   NULL, NULL);
+        LVCOLUMNA col;
+        LVITEMA it;
+        memset(&col, 0, sizeof(col));
+        col.mask = LVCF_WIDTH;
+        col.cx = 150;
+        SendMessageA(rep, LVM_INSERTCOLUMNA, 0, (LPARAM)&col);
+        memset(&it, 0, sizeof(it));
+        it.mask = LVIF_TEXT;
+        it.pszText = (char *)"row";
+        for (int i = 0; i < 20; i++) {
+            it.iItem = i;
+            SendMessageA(rep, LVM_INSERTITEMA, 0, (LPARAM)&it);
+        }
+        CHECK(SendMessageA(rep, LVM_GETTOPINDEX, 0, 0) == 0,
+              "a report starts with its first row at the top");
+        SendMessageA(rep, LVM_ENSUREVISIBLE, 19, FALSE);
+        CHECK(SendMessageA(rep, LVM_GETTOPINDEX, 0, 0) > 0,
+              "and says which row is at the top once scrolled to the last");
+        DestroyWindow(tw);
+    }
+
     /* A view with tick boxes: what Choose Columns is made of. The box stands
      * where a picture would, the whole of its column answers for it, and the
      * name starts after it rather than under it. */

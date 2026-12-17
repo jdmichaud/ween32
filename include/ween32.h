@@ -1093,6 +1093,8 @@ typedef struct {
 #define LVM_SETCOLUMNA (LVM_FIRST + 26)
 #define LVM_GETHEADER (LVM_FIRST + 31)
 #define LVM_GETCOLUMNWIDTH (LVM_FIRST + 29)
+/* The first row a report shows, once it has been scrolled. */
+#define LVM_GETTOPINDEX (LVM_FIRST + 39)
 /* Take a column out. Its number is its place, so the ones past it shift down
  * — which is what lets a program put a different set in by emptying first. */
 #define LVM_DELETECOLUMN (LVM_FIRST + 28)
@@ -3350,8 +3352,15 @@ BOOL IsClipboardFormatAvailable(UINT format);
 #define CLR_NONE 0xFFFFFFFF
 #define ILC_COLOR 0x0000
 #define ILC_MASK 0x0001
+/* A list of 16-bit colour keeps five bits of each channel. */
+#define ILC_COLOR16 0x0010
+#define ILC_COLORDDB 0x00FE
 #define ILD_NORMAL 0x0000
 #define ILD_TRANSPARENT 0x0001
+/* Half way to COLOR_HIGHLIGHT: how a view draws the picture of a selected
+ * item. */
+#define ILD_BLEND50 0x0004
+#define ILD_SELECTED ILD_BLEND50
 
 HBITMAP CreateBitmap(int w, int h, UINT planes, UINT bpp, const void *bits);
 /* A BITMAP a program keeps in its script: one lookup, no file on disk. */

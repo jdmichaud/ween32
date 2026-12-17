@@ -7544,6 +7544,11 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         l = list_of(wnd);
         lv_bring_into_view(wnd, l, (int)wp);
         return TRUE;
+    case LVM_GETTOPINDEX:
+        /* The row at the top of a report. The views without rows answer
+         * nought, as win32's icon views do. */
+        l = list_of(wnd);
+        return l && lv_mode(wnd) == LVS_REPORT ? l->top : 0;
     case WM_KILLFOCUS:
         /* the keyboard went somewhere else: a rename that was waiting on the
          * clock is off, and so is the caret the view was drawing */

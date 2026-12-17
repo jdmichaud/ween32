@@ -400,6 +400,42 @@ int main(void)
         DestroyIcon(icon);
     }
 
+    /* A 16-bit list keeps five bits of each channel, and blends in them:
+     * black and silver under the highlight come out as Office's file list
+     * shows them. */
+    {
+        unsigned char bits[3 * 3];
+        const unsigned char px[3][3] = {{0, 0, 0}, {192, 192, 192},
+                                        {255, 255, 255}};
+        for (int i = 0; i < 3; i++)
+            for (int k = 0; k < 3; k++)
+                bits[i * 3 + k] = px[i][k];
+        HBITMAP two = CreateBitmap(3, 1, 1, 24, bits);
+        HIMAGELIST il16 = ImageList_Create(1, 1, ILC_COLOR16 | ILC_MASK, 2, 2);
+        CHECK(ImageList_AddMasked(il16, two, CLR_NONE) == 0,
+              "a 16-bit list takes a strip of three");
+        HDC mem = CreateCompatibleDC(NULL);
+        HBITMAP surface = CreateCompatibleBitmap(mem, 5, 1);
+        SelectObject(mem, surface);
+        ImageList_Draw(il16, 0, mem, 0, 0, ILD_NORMAL);
+        ImageList_Draw(il16, 1, mem, 1, 0, ILD_NORMAL);
+        ImageList_Draw(il16, 0, mem, 2, 0, ILD_SELECTED);
+        ImageList_Draw(il16, 1, mem, 3, 0, ILD_SELECTED);
+        ImageList_Draw(il16, 2, mem, 4, 0, ILD_SELECTED);
+        CHECK(GetPixel(mem, 0, 0) == RGB(0, 0, 0) &&
+                  GetPixel(mem, 1, 0) == RGB(198, 198, 198),
+              "keeps silver as five bits a channel, 198");
+        CHECK(GetPixel(mem, 2, 0) == RGB(0, 16, 49) &&
+                  GetPixel(mem, 3, 0) == RGB(99, 115, 148),
+              "and blends black and silver with the highlight in five bits");
+        CHECK(GetPixel(mem, 4, 0) == RGB(123, 140, 173),
+              "each halved before they are added: white is not half way");
+        DeleteDC(mem);
+        DeleteObject(surface);
+        ImageList_Destroy(il16);
+        DeleteObject(two);
+    }
+
     ImageList_Destroy(il);
     DeleteObject(bmp);
 
