@@ -127,6 +127,7 @@ int ween_last_input = WEEN_INPUT_NONE;
 void ween_ui_initialize(void)
 {
     ween_menu_cues = ween_ui_focus_cues = ween_last_input != WEEN_INPUT_MOUSE;
+    ween_ui_focus_kept = ween_ui_focus_cues;
 }
 
 int ween_zoom(void)
@@ -3626,6 +3627,12 @@ static void nc_track_menu(struct ween_wnd *top, const ween_event *ev)
  * opens with the caret on its first item and no selection at all. A click in
  * a list puts it away again, and a key brings it back. */
 int ween_ui_focus_cues = 1;
+/* **Whether the keyboard has asked for them**, by a key or by an
+ * application saying so (WM_CHANGEUISTATE). Then a click leaves them: the
+ * Office Open dialog, opened by Ctrl+O, keeps the focus rectangle on its
+ * list after a click on it (exzel's p5-rows-list-click-low.png). Only the
+ * cues a window starts with go at the first click. */
+int ween_ui_focus_kept = 0;
 
 /* Alt, or Alt+letter, opens the bar from the keyboard. Returns whether the
  * key was one the menu wanted. */
@@ -3686,7 +3693,7 @@ int ween_menu_key(HWND top, unsigned vk, unsigned ch)
     /* the bar was reached by key, so the letters show — and Alt brings out
      * the focus rectangles with them */
     ween_menu_cues = 1;
-    ween_ui_focus_cues = 1;
+    ween_ui_focus_cues = ween_ui_focus_kept = 1;
     if (!ch) { /* Alt alone: arm it and wait, opening nothing */
         if (g_menu_armed) {
             ween_menu_disarm(); /* a second Alt puts it away again */
@@ -3945,7 +3952,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
          * without going near a menu — brings them out on the machine. */
         if (ev->alt) {
             ween_menu_cues = 1;
-            ween_ui_focus_cues = 1;
+            ween_ui_focus_cues = ween_ui_focus_kept = 1;
         }
         /* Somebody is using the keyboard, which is what a window put up from
          * here on has to know: the machine shows the underlines under the
@@ -4326,7 +4333,7 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (flags & UISF_HIDEACCEL)
             ween_menu_cues = show;
         if (flags & UISF_HIDEFOCUS)
-            ween_ui_focus_cues = show;
+            ween_ui_focus_cues = ween_ui_focus_kept = show;
         ween_damage_all(wnd);
         InvalidateRect(ween_top_level(wnd), NULL, FALSE);
         return 0;

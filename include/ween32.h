@@ -1004,6 +1004,10 @@ typedef struct tagTVHITTESTINFO {
 /* A row's label can be typed over in place — which is what Rename is, and
  * what a folder just made is left in. */
 #define LVS_EDITLABELS 0x0200L
+/* Details rows drawn by the owner: each comes to the parent as WM_DRAWITEM
+ * with ODT_LISTVIEW, which is how Office draws its file list. The other
+ * views ignore it, as win32's do. */
+#define LVS_OWNERDRAWFIXED 0x0400L
 /* No heading strip: the columns are there but nothing names them, which is
  * what a list used as a plain roll of items wants. */
 #define LVS_NOCOLUMNHEADER 0x4000
@@ -1107,6 +1111,7 @@ typedef struct {
 #define LVM_GETCOLUMNWIDTH (LVM_FIRST + 29)
 /* The first row a report shows, once it has been scrolled. */
 #define LVM_GETTOPINDEX (LVM_FIRST + 39)
+#define LVM_GETCOUNTPERPAGE (LVM_FIRST + 40)
 /* Take a column out. Its number is its place, so the ones past it shift down
  * — which is what lets a program put a different set in by emptying first. */
 #define LVM_DELETECOLUMN (LVM_FIRST + 28)
@@ -1563,6 +1568,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define ODT_COMBOBOX 3
 #define ODT_BUTTON 4
 #define ODT_STATIC 5
+#define ODT_LISTVIEW 102
 #define ODA_DRAWENTIRE 0x0001
 #define ODA_SELECT 0x0002
 #define ODA_FOCUS 0x0004

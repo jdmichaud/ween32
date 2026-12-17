@@ -4948,7 +4948,7 @@ static LRESULT treeview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         /* the pointer has taken over: the caret goes until a key asks for it,
          * which is the rule the list keeps too */
-        if (ween_ui_focus_cues) {
+        if (ween_ui_focus_cues && !ween_ui_focus_kept) {
             ween_ui_focus_cues = 0;
             InvalidateRect(wnd, NULL, FALSE);
         }
@@ -5341,7 +5341,7 @@ static LRESULT treeview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         default:
             return DefWindowProcA(wnd, msg, wp, lp);
         }
-        ween_ui_focus_cues = 1; /* the keyboard has been used, so it shows */
+        ween_ui_focus_cues = ween_ui_focus_kept = 1; /* the keyboard has been used, so it shows */
         if (next && next != t->sel) {
             t->sel = next;
             notify_parent(wnd, TVN_SELCHANGEDA);
@@ -5395,8 +5395,11 @@ static int lv_header_h(HWND wnd)
         return 0;
     return WEEN_LV_HEADER_H;
 }
-/* The two rows of window a list keeps between its header and its first item.
- * Windows leaves them; without them every row sits two pixels high. */
+/* The two rows of window a Details view keeps between its header and its
+ * first item -- once it has been sent LVM_SETEXTENDEDLISTVIEWSTYLE, whatever
+ * that said, and not before. Explorer sends it, so its rows start two below
+ * the header; Office's file list does not, so its rows start right under it
+ * (exzel's docs/excel2000/dialogs/pixels/listview-own.txt, lines "top"). */
 #define WEEN_LV_ROW_TOP 2
 
 /* How many columns a list view will hold. Windows has no such cap; this is
@@ -5459,7 +5462,29 @@ typedef struct {
                     * rename, plus one: it opens when the double-click time
                     * has passed without a second press */
     DWORD exstyle; /* LVS_EX_*: what it was asked for after it was made */
+    int ex_set;    /* and whether it was ever asked: see WEEN_LV_ROW_TOP */
+    int flow_w;    /* a List column and a Small Icons cell: see lv_flow_w */
 } ween_list;
+
+static int lv_row_top(const ween_list *l)
+{
+    return l && l->ex_set ? WEEN_LV_ROW_TOP : 0;
+}
+
+/* How wide a List column and a Small Icons cell are: sixteen of the font's
+ * "0" and the small picture. Windows works it out when the view is made, in
+ * its default font, and again each time it is given its small pictures, in
+ * the font it has then -- and on nothing else: a font set afterwards leaves
+ * it as it was, and LVM_SETCOLUMNWIDTH sets it outright. Measured for
+ * thirteen fonts (exzel's listview-own.txt, lines "width"): Tahoma 8 and
+ * sixteen-pixel icons make 112, Arial 16 makes 208. */
+static int lv_flow_w(const ween_strike *f, HIMAGELIST small)
+{
+    int icon_w = 0, icon_h = 0;
+    if (small)
+        ImageList_GetIconSize(small, &icon_w, &icon_h);
+    return 16 * (f ? ween_strike_text_width(f, "0", 1) : 6) + icon_w;
+}
 
 /* The box drawn before a row when the view has check boxes, and the room it
  * takes. Thirteen is what a check box is everywhere else. */
@@ -5492,6 +5517,7 @@ static ween_list *list_of(HWND w)
             ((ween_list *)w->ctl)->sizing = -1;
             ((ween_list *)w->ctl)->drag_col = -1;
             ((ween_list *)w->ctl)->tip_row = -1;
+            ((ween_list *)w->ctl)->flow_w = lv_flow_w(ween_gui_font(), NULL);
         }
     }
     return w->ctl;
@@ -5504,10 +5530,15 @@ static ween_list *list_of(HWND w)
  * into another column when it runs out of height; Small Icons is the same
  * items flowing across instead of down; and Icons is a grid of big pictures
  * with the name under each. All the metrics here are measured off the
- * machine.
+ * machine. A List or Small Icons row is as tall as a Details row
+ * (lv_item_h): seventeen with sixteen-pixel icons, which is also what
+ * Office's file list has; an Icons cell has its own height.
  */
-#define WEEN_LV_FLOW_H 18     /* a row of List or Small Icons */
-#define WEEN_LV_FLOW_PAD 10   /* and what follows the widest name in a cell */
+/* The room a List or Small Icons name keeps either side of its text: the
+ * highlight is the text and four, the text two into it. */
+#define WEEN_LV_LABEL_MARGIN 2
+/* How far Report headings may pass the view without a horizontal bar */
+#define WEEN_LV_HBAR_SLACK 2
 #define WEEN_LV_ICON_W 75     /* an Icons cell, and the picture in it */
 #define WEEN_LV_ICON_SIZE 32
 #define WEEN_LV_ICON_PAD 4    /* above the picture and under the name */
@@ -5595,31 +5626,11 @@ static void list_ctl_free(void *p)
     free(l);
 }
 
-/* How many rows fit under the header, and how far down the list can go. */
-/* How wide the columns come to, which is what there is to scroll sideways. */
-/* The widest name in the list, which is what a flowing view's cell is sized
- * to: every cell the same, as Windows makes them. */
-static int lv_widest_label(HWND wnd, const ween_list *l)
-{
-    const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
-    int w = 0;
-    for (int i = 0; f && i < l->nrow; i++) {
-        const char *t = l->row[i].text[0];
-        int tw = t ? ween_strike_text_width(f, t, (int)strlen(t)) : 0;
-        if (tw > w)
-            w = tw;
-    }
-    return w;
-}
-
-/* One cell of List or Small Icons: the picture, a gap, the widest name and
- * what follows it. */
+/* One cell of List or Small Icons (see lv_flow_w). */
 static int lv_flow_cell_w(HWND wnd, const ween_list *l)
 {
-    int icon_w = 0, icon_h = 0;
-    if (l->images)
-        ImageList_GetIconSize(l->images, &icon_w, &icon_h);
-    return icon_w + 2 + lv_widest_label(wnd, l) + WEEN_LV_FLOW_PAD;
+    (void)wnd;
+    return l->flow_w;
 }
 
 /* How tall a cell of the Icons view is: the picture, the gap under it, and
@@ -5633,7 +5644,7 @@ static int lv_icon_cell_h(HWND wnd)
 }
 
 static int lv_content_w(const ween_list *l);
-static int lv_flow_down(int view_h);
+static int lv_flow_down(HWND wnd, const ween_list *l);
 
 /* Which bars the view needs and what is left for the rows once they are
  * taken. Each bar takes a strip off the view, and taking one can bring the
@@ -5658,7 +5669,7 @@ static void lv_cell_rect(HWND wnd, const ween_list *l, int row, RECT *out)
     if (mode == LVS_REPORT) {
         int ih = lv_item_h(wnd, l);
         out->left = 0;
-        out->top = lv_header_h(wnd) + WEEN_LV_ROW_TOP + row * ih;
+        out->top = lv_header_h(wnd) + lv_row_top(l) + row * ih;
         out->right = lv_content_w(l);
         out->bottom = out->top + ih;
         return;
@@ -5675,42 +5686,20 @@ static void lv_cell_rect(HWND wnd, const ween_list *l, int row, RECT *out)
         return;
     }
     {   /* List goes down then across; Small Icons across then down */
-        int cw = lv_flow_cell_w(wnd, l), ch = WEEN_LV_FLOW_H;
-        int down = cr.bottom / ch, across = cr.right / cw;
-        if (down < 1)
-            down = 1;
-        if (across < 1)
-            across = 1;
+        int cw = lv_flow_cell_w(wnd, l), ch = lv_item_h(wnd, l);
         if (mode == LVS_LIST) {
             /* **The one flow view that scrolls, so the one that takes the
              * offset here.** The Report branch above leaves scrolling to its
              * callers, which subtract for themselves; a List cell is drawn
              * and hit-tested from this rectangle alone, so the column the
-             * bar has scrolled to is part of where the cell *is*. Small
-             * Icons and Icons still do not scroll at all -- they flow the
-             * other way and want the bar down the side, which is a separate
-             * question and is not answered here. */
-            /* **The height the cells flow in, worked out from the `cw`
-             * already in hand.** Calling `lv_layout` here asked
-             * `lv_flow_cell_w` for that width a second time, and it measures
-             * every row's text -- so a paint that walks every cell measured
-             * every row for each of them. Measured: 200 items 17ms, 400
-             * 68ms, 800 273ms, four times the paint for twice the items,
-             * against a Details view's 0.2ms. The bar just given to the box
-             * paid it on every drag.
-             *
-             * Whether the bar is there decides the height, and it is decided
-             * the same way `lv_layout` decides it -- from this same `cw`,
-             * without asking for it again. */
-            int n = l ? l->nrow : 0;
-            int sb = ween_scroll_metric();
-            int first = lv_flow_down(cr.bottom);
-            int cols = (n + first - 1) / first;
-            int view_h = cr.bottom - (cols * cw > cr.right ? sb : 0);
-            down = lv_flow_down(view_h);
+             * bar has scrolled to is part of where the cell *is*. */
+            int down = lv_flow_down(wnd, l);
             out->left = (row / down) * cw - l->scroll_x;
             out->top = (row % down) * ch;
         } else {
+            int across = cw > 0 ? cr.right / cw : 1;
+            if (across < 1)
+                across = 1;
             out->left = (row % across) * cw;
             out->top = (row / across) * ch;
         }
@@ -5723,16 +5712,23 @@ static void lv_cell_rect(HWND wnd, const ween_list *l, int row, RECT *out)
 static int lv_content_w(const ween_list *l)
 {
     int w = 0;
-    for (int c = 0; l && c < l->ncol; c++)
-        w += l->width[c];
+    for (int i = 0; l && i < l->ncol; i++)
+        w += l->width[i];
     return w;
 }
 
-/* How many cells stand one above the other in a List view's column, given
- * the height left for them. */
-static int lv_flow_down(int view_h)
+/* How many cells stand one above the other in a List view's column. Windows
+ * always leaves room for the bar along the bottom, shown or not: the Open
+ * dialog's list, 272 tall, holds fifteen rows of seventeen with no bar in
+ * sight, and still fifteen once 200 files bring the bar (exzel's
+ * listview-own.txt, lines "flow"). Counting the bar in only when it shows
+ * made sixteen, and the bar coming changed every cell's place. */
+static int lv_flow_down(HWND wnd, const ween_list *l)
 {
-    int down = view_h / WEEN_LV_FLOW_H;
+    RECT cr;
+    int down;
+    GetClientRect(wnd, &cr);
+    down = (cr.bottom - ween_scroll_metric()) / lv_item_h(wnd, l);
     return down > 0 ? down : 1;
 }
 
@@ -5742,7 +5738,7 @@ static ween_lv_layout lv_layout(HWND wnd, const ween_list *l)
     RECT cr;
     int sb = ween_scroll_metric(), content = lv_content_w(l);
     int ih = lv_item_h(wnd, l);
-    int rows_h = (l ? l->nrow : 0) * ih + lv_header_h(wnd) + WEEN_LV_ROW_TOP;
+    int rows_h = (l ? l->nrow : 0) * ih + lv_header_h(wnd) + lv_row_top(l);
     int mode = lv_mode(wnd);
 
     GetClientRect(wnd, &cr);
@@ -5750,42 +5746,36 @@ static ween_lv_layout lv_layout(HWND wnd, const ween_list *l)
         /* **A List view grows sideways, not downwards.** Its cells go down
          * a column and then start another, so what there is to scroll is
          * columns and the bar is the one along the bottom -- where the
-         * measurements above describe a Report view, whose contents are as
-         * wide as its headings and as tall as its rows. Measured as a Report
-         * view, a List view reports contents narrower than itself and asks
-         * for no bar at all: the Open box in the report put its files in four
-         * columns, showed two and a half, and offered nothing to reach the
-         * rest with.
-         *
-         * The height decides the width, and a bar takes height, so the two
-         * are settled in that order -- the same one step the Report branch
-         * below takes for its own pair. */
+         * measurements below describe a Report view, whose contents are as
+         * wide as its headings and as tall as its rows. The height of a
+         * column does not depend on the bar (lv_flow_down), so the bar is
+         * decided in one step. */
         int cw = lv_flow_cell_w(wnd, l), n = l ? l->nrow : 0;
-        int down = lv_flow_down(cr.bottom);
+        int down = lv_flow_down(wnd, l);
         int cols = (n + down - 1) / down;
         g.vbar = 0;
         g.hbar = cols * cw > cr.right;
-        if (g.hbar) {
-            down = lv_flow_down(cr.bottom - sb);
-            cols = (n + down - 1) / down;
-            g.hbar = cols * cw > cr.right;
-        }
         g.view_w = cr.right;
         g.view_h = cr.bottom - (g.hbar ? sb : 0);
-        g.flow_down = lv_flow_down(g.view_h);
-        g.content_w = ((n + g.flow_down - 1) / g.flow_down) * cw;
-        g.visible = g.flow_down;
+        g.flow_down = down;
+        g.content_w = cols * cw;
+        g.visible = down;
         return g;
     }
-    g.hbar = content > cr.right;
+    /* **The headings may run two pixels past the view before the bar
+     * comes.** Windows 2000 shows none for columns of 475 in a view of 473
+     * (Office's Details beside its vertical bar) nor of 490 in 489, and
+     * shows it from 476 and 492 (exzel's listview-own.txt, lines "bars",
+     * and listview-office-widen.txt). */
+    g.hbar = content > cr.right + WEEN_LV_HBAR_SLACK;
     g.vbar = rows_h > cr.bottom - (g.hbar ? sb : 0);
-    g.hbar = content > cr.right - (g.vbar ? sb : 0);
+    g.hbar = content > cr.right - (g.vbar ? sb : 0) + WEEN_LV_HBAR_SLACK;
     g.view_w = cr.right - (g.vbar ? sb : 0);
     g.view_h = cr.bottom - (g.hbar ? sb : 0);
-    g.visible = (g.view_h - lv_header_h(wnd) - WEEN_LV_ROW_TOP) / ih;
+    g.visible = (g.view_h - lv_header_h(wnd) - lv_row_top(l)) / ih;
     if (g.visible < 1)
         g.visible = 1;
-    g.flow_down = lv_flow_down(g.view_h);
+    g.flow_down = lv_flow_down(wnd, l);
     g.content_w = content;
     return g;
 }
@@ -6208,9 +6198,29 @@ static int lv_name_cut(HWND wnd, ween_list *l, int row, POINT *at)
         return 0; /* all of it is there already */
     ween_client_origin(wnd, &ox, &oy);
     at->x = ox + cx - l->scroll_x + lead;
-    at->y = oy + lv_header_h(wnd) + WEEN_LV_ROW_TOP +
+    at->y = oy + lv_header_h(wnd) + lv_row_top(l) +
             (row - l->top) * lv_item_h(wnd, l) + 2;
     return 1;
+}
+
+static const char *fit_text(const ween_strike *f, const char *text, int avail,
+                            char *buf, size_t bufsz, int *len);
+
+/* What a List or Small Icons item covers of its cell: its picture and the
+ * box of its name, the name cut to what the cell leaves. */
+static int lv_flow_bounds_w(HWND wnd, const ween_list *l, int row)
+{
+    const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
+    const char *t = l->row[row].text[0] ? l->row[row].text[0] : "";
+    int icon_w = 0, icon_h = 0, len;
+    char buf[260];
+    const char *shown;
+    if (l->images)
+        ImageList_GetIconSize(l->images, &icon_w, &icon_h);
+    shown = fit_text(f, t, l->flow_w - icon_w - 2 * WEEN_LV_LABEL_MARGIN, buf,
+                     sizeof(buf), &len);
+    return icon_w + (f ? ween_strike_text_width(f, shown, len) : 0) +
+           2 * WEEN_LV_LABEL_MARGIN;
 }
 
 static int lv_item_hit(HWND wnd, ween_list *l, int x, int y, UINT *flags)
@@ -6220,24 +6230,49 @@ static int lv_item_hit(HWND wnd, ween_list *l, int x, int y, UINT *flags)
     if (flags)
         *flags = LVHT_NOWHERE;
     if (lv_mode(wnd) != LVS_REPORT) {
-        /* the cell a point is in, and then whether it is on what is drawn in
-         * it rather than on the space around it */
+        /* the cell a point is in. A List cell answers across its whole
+         * width; a Small Icons one only on its picture and the box of its
+         * name, past which a click is on the background (LVM_HITTEST on the
+         * machine, listview-own.txt, lines "hit"). */
+        if (l->images)
+            ImageList_GetIconSize(l->images, &icon_w, &icon_h);
         for (int i = 0; i < l->nrow; i++) {
             RECT c;
             lv_cell_rect(wnd, l, i, &c);
+            if (lv_mode(wnd) == LVS_SMALLICON)
+                c.right = c.left + lv_flow_bounds_w(wnd, l, i);
             if (x < c.left || x >= c.right || y < c.top || y >= c.bottom)
                 continue;
             if (flags)
-                *flags = LVHT_ONITEMLABEL;
+                *flags = lv_mode(wnd) != LVS_ICON && x < c.left + icon_w
+                             ? LVHT_ONITEMICON
+                             : LVHT_ONITEMLABEL;
             return i;
         }
         return -1;
     }
     g = lv_layout(wnd, l);
+    /* **An owner-drawn Report answers across the whole row**, as if it
+     * selected full rows: the list cannot know where the parent drew the
+     * name. Office's file list in Details hits its row at every x with
+     * LVHT_ONITEM (exzel's listview-office-details.txt, line "hit row"). */
+    if (wnd->style & LVS_OWNERDRAWFIXED) {
+        if (y < lv_header_h(wnd) || (g.vbar && x >= g.view_w) ||
+            (g.hbar && y >= g.view_h))
+            return -1;
+        row = (y - lv_header_h(wnd) - lv_row_top(l)) / lv_item_h(wnd, l) +
+              l->top;
+        if (row < 0 || row >= l->nrow ||
+            x + l->scroll_x >= lv_content_w(l))
+            return -1;
+        if (flags)
+            *flags = LVHT_ONITEM;
+        return row;
+    }
     if (y < lv_header_h(wnd) || (g.vbar && x >= g.view_w) ||
         (g.hbar && y >= g.view_h))
         return -1;
-    row = (y - lv_header_h(wnd) - WEEN_LV_ROW_TOP) / lv_item_h(wnd, l) +
+    row = (y - lv_header_h(wnd) - lv_row_top(l)) / lv_item_h(wnd, l) +
           l->top;
     if (row < 0 || row >= l->nrow)
         return -1;
@@ -6401,26 +6436,47 @@ static void lv_paint_flow(HWND wnd, ween_list *l, HDC dc)
                                                  bh, (ox + oy + 1) & 1);
             }
         } else {
-            /* the picture, then the name beside it. The picture sits at the
-             * top of the cell and the name in the middle of it, which is
-             * where the machine's file dialog has them. */
-            int ix = ox + c.left, iy = oy + c.top;
-            int tx = ix + icon_w + 2;
-            int ty = oy + c.top + (WEEN_LV_FLOW_H - th) / 2;
-            if (images && l->row[i].image >= 0)
-                ween_imagelist_draw(images, l->row[i].image, &top->surface, ix,
-                                    iy);
+            /* the picture at the top of the cell, then the name in a box
+             * that starts where the picture ends: the text and two either
+             * side, as tall as the row, the text in the middle of it and cut
+             * with an ellipsis to what the cell leaves. A selected row's
+             * box is the highlight, or the face when the view has lost the
+             * focus but shows its selection always; its picture is blended
+             * with the highlight while the view has the focus, as ILD_BLEND50
+             * draws it. The dots go round the same box. Measured on the
+             * machine's own list (p5-listview-system.png) and on Office's
+             * Open dialog in List (f24-open2-list-click.png). */
+            char buf[260];
+            int ih = c.bottom - c.top;
+            int bx = ox + c.left + icon_w, by = oy + c.top;
+            int room = c.right - c.left - icon_w - 2 * WEEN_LV_LABEL_MARGIN;
+            int shown_len = len;
+            const char *shown = fit_text(f, t, room, buf, sizeof(buf), &shown_len);
+            int sw = f ? ween_strike_text_width(f, shown, shown_len) : 0;
+            int bw = sw + 2 * WEEN_LV_LABEL_MARGIN;
+            int ty = by + (ih - th) / 2;
+            if (images && l->row[i].image >= 0) {
+                if (selected && sel_state == 2)
+                    ween_imagelist_draw_blend(images, l->row[i].image,
+                                              &top->surface, ox + c.left, by,
+                                              bar);
+                else
+                    ween_imagelist_draw(images, l->row[i].image,
+                                        &top->surface, ox + c.left, by);
+            }
             if (selected)
-                ween_surface_fill(&top->surface, tx - 1, ty, tw + 3, th, bar);
+                ween_surface_fill(&top->surface, bx, by, bw, ih, bar);
             if (f)
-                ween_strike_draw(f, &top->surface, tx, ty, t, len,
+                ween_strike_draw(f, &top->surface,
+                                 bx + WEEN_LV_LABEL_MARGIN, ty, shown,
+                                 shown_len,
                                  selected && sel_state == 2 ? WEEN_WHITE
                                                             : WEEN_BLACK);
+            if (ween_ui_focus_cues && focused && i == l->focus - 1)
+                ween_surface_focus_rect_once(&top->surface, bx, by, bw, ih,
+                                             (ox + oy + 1) & 1);
+            (void)tw;
         }
-        if (ween_ui_focus_cues && focused && i == l->focus - 1 && !icons)
-            ween_surface_focus_rect(&top->surface, ox + c.left + icon_w + 1,
-                                    oy + c.top + (WEEN_LV_FLOW_H - th) / 2,
-                                    tw + 3, th, 0);
     }
     (void)dc;
 }
@@ -6435,6 +6491,33 @@ static void lv_paint_band(const ween_list *l, ween_surface *s, int ox, int oy)
     lv_band_rect(l, &b);
     ween_surface_focus_rect(s, ox + b.left, oy + b.top, b.right - b.left,
                             b.bottom - b.top, 0);
+}
+
+/* A Details row whose owner draws it (LVS_OWNERDRAWFIXED): the parent gets
+ * its rectangle, the whole width of the columns, in the view's coordinates,
+ * and whether it is selected -- which it is while the view has the focus or
+ * shows its selection always -- and whether it has the focus. */
+static int lv_owner_drew(HWND wnd, HDC dc, int i, int x, int y, int width,
+                         int h, int selected, int caret)
+{
+    DRAWITEMSTRUCT di;
+    if (!(wnd->style & LVS_OWNERDRAWFIXED) || !wnd->parent)
+        return 0;
+    memset(&di, 0, sizeof di);
+    di.CtlType = ODT_LISTVIEW;
+    di.CtlID = (UINT)wnd->id;
+    di.itemID = (UINT)i;
+    di.itemAction = ODA_DRAWENTIRE;
+    di.itemState = (selected ? ODS_SELECTED : 0) | (caret ? ODS_FOCUS : 0);
+    di.hwndItem = wnd;
+    di.hDC = dc;
+    di.rcItem.left = x;
+    di.rcItem.top = y;
+    di.rcItem.right = x + width;
+    di.rcItem.bottom = y + h;
+    di.itemData = (UINT_PTR)i;
+    SendMessageA(wnd->parent, WM_DRAWITEM, (WPARAM)wnd->id, (LPARAM)&di);
+    return 1;
 }
 
 static void listview_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
@@ -6505,6 +6588,13 @@ static void listview_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         x - sx < g.view_w)
         lv_flat_heading(&top->surface, ox + x - sx, oy, g.view_w - (x - sx),
                         WEEN_LV_HEADER_H, 0);
+    /* Past the last heading the header is one more button, raised, whose
+     * right edge lies beyond the view (the machine's list,
+     * p5-listview-system.png, and Office's Details). */
+    else if (lv_header_h(wnd) && x - sx < g.view_w)
+        ween_classic_edge(&top->surface, ox + x - sx, oy,
+                          g.view_w - (x - sx) + 2, WEEN_LV_HEADER_H,
+                          EDGE_RAISED, BF_RECT | BF_SOFT | BF_MIDDLE, NULL);
     /* A heading being carried to another place: where it would land, and the
      * heading itself under the pointer. Both are the machine's — a two-pixel
      * blue bar at the boundary it would go to, and the heading drawn again
@@ -6535,10 +6625,10 @@ static void listview_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
      * is what says there is more below. Only paint counts it — a page still
      * moves by whole rows. */
     int painted = g.visible +
-                  ((g.view_h - lv_header_h(wnd) - WEEN_LV_ROW_TOP) % ih ? 1
+                  ((g.view_h - lv_header_h(wnd) - lv_row_top(l)) % ih ? 1
                                                                         : 0);
     for (int i = l->top; i < l->nrow && i < l->top + painted; i++) {
-        int y = oy + lv_header_h(wnd) + WEEN_LV_ROW_TOP + (i - l->top) * ih;
+        int y = oy + lv_header_h(wnd) + lv_row_top(l) + (i - l->top) * ih;
         int selected = l->row[i].selected && sel_state;
         /* The caret is drawn on the row the arrows would move from, selected
          * or not — but only once the keyboard has been used, which is the same
@@ -6552,6 +6642,9 @@ static void listview_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
          * between itself and the name — the box stands in for the icon. */
         int indent = has_image ? box + icon_w + 2 : box ? box + 2 : 0;
         x = 0;
+        if (lv_owner_drew(wnd, dc, i, -sx, y - oy, lv_content_w(l), ih,
+                          selected, i == l->focus - 1 && focused))
+            continue;
         if (box && l->row[i].state_img) {
             int by = y + (ih - WEEN_LV_CHECK) / 2;
             ween_classic_check_flat(&top->surface, ox - sx + icx + 4, by,
@@ -6752,7 +6845,7 @@ static HWND lv_begin_edit(HWND wnd, ween_list *l, int row)
      * lands one pixel right of where the row drew it, which is the margin the
      * edit control keeps anyway. */
     r.left = lv_label_x(indent) - l->scroll_x - 2;
-    r.top = lv_header_h(wnd) + WEEN_LV_ROW_TOP +
+    r.top = lv_header_h(wnd) + lv_row_top(l) +
             (row - l->top) * lv_item_h(wnd, l);
     r.right = r.left + lv_label_w(wnd, l, row, indent) + 12;
     r.bottom = r.top + lv_item_h(wnd, l);
@@ -6881,7 +6974,7 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             lv_select_one(l, l->sel - 1);
             l->anchor = l->sel;
         }
-        ween_ui_focus_cues = 1; /* the keyboard has been used, so it shows */
+        ween_ui_focus_cues = ween_ui_focus_kept = 1; /* the keyboard has been used, so it shows */
         /* keep the selection in view, which is the whole point of moving it */
         if (l->sel)
             lv_bring_into_view(wnd, l, l->sel - 1);
@@ -6909,7 +7002,7 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 l->sel = l->focus = i + 1;
                 lv_select_one(l, i);
                 l->anchor = l->sel;
-                ween_ui_focus_cues = 1;
+                ween_ui_focus_cues = ween_ui_focus_kept = 1;
                 lv_bring_into_view(wnd, l, i);
                 InvalidateRect(wnd, NULL, FALSE);
                 notify_parent(wnd, LVN_ITEMCHANGED);
@@ -6997,7 +7090,7 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         /* mx had the scroll added for the header; the hit test adds its own */
         /* the pointer has taken over: the caret goes until a key asks for it */
-        if (ween_ui_focus_cues) {
+        if (ween_ui_focus_cues && !ween_ui_focus_kept) {
             ween_ui_focus_cues = 0;
             InvalidateRect(wnd, NULL, FALSE);
         }
@@ -7125,7 +7218,25 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (!out || !l || i < 0 || i >= l->nrow)
             return FALSE;
         code = (int)out->left; /* win32 passes the code in on left */
-        out->top = lv_header_h(wnd) + WEEN_LV_ROW_TOP +
+        if (lv_mode(wnd) == LVS_LIST || lv_mode(wnd) == LVS_SMALLICON) {
+            /* the cell, the picture at its left and the name after it; a
+             * Small Icons item is only as wide as those two (the machine's
+             * LVM_GETITEMRECT, listview-own.txt) */
+            int icon_w = 0, icon_h = 0;
+            RECT c;
+            if (l->images)
+                ImageList_GetIconSize(l->images, &icon_w, &icon_h);
+            lv_cell_rect(wnd, l, i, &c);
+            if (lv_mode(wnd) == LVS_SMALLICON)
+                c.right = c.left + lv_flow_bounds_w(wnd, l, i);
+            *out = c;
+            if (code == LVIR_ICON)
+                out->right = c.left + icon_w;
+            else if (code == LVIR_LABEL)
+                out->left = c.left + icon_w;
+            return TRUE;
+        }
+        out->top = lv_header_h(wnd) + lv_row_top(l) +
                    (i - l->top) * lv_item_h(wnd, l);
         out->bottom = out->top + lv_item_h(wnd, l);
         if (code == LVIR_BOUNDS) {
@@ -7166,7 +7277,7 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         hi.pt.x = GET_X_LPARAM(lp);
         hi.pt.y = GET_Y_LPARAM(lp);
         SetFocus(wnd);
-        if (ween_ui_focus_cues) {
+        if (ween_ui_focus_cues && !ween_ui_focus_kept) {
             ween_ui_focus_cues = 0;
             InvalidateRect(wnd, NULL, FALSE);
         }
@@ -7441,6 +7552,9 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             HIMAGELIST *slot = (int)wp == LVSIL_NORMAL ? &l->big : &l->images;
             HIMAGELIST was = *slot;
             *slot = (HIMAGELIST)lp;
+            if ((int)wp == LVSIL_SMALL)
+                l->flow_w = lv_flow_w(wnd->font ? wnd->font : ween_gui_font(),
+                                      l->images);
             InvalidateRect(wnd, NULL, FALSE);
             return (LRESULT)(UINT_PTR)was;
         }
@@ -7506,6 +7620,7 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (l) {
             DWORD was = l->exstyle;
             l->exstyle = (l->exstyle & ~mask) | ((DWORD)lp & mask);
+            l->ex_set = 1;
             InvalidateRect(wnd, NULL, FALSE);
             return (LRESULT)was;
         }
@@ -7542,6 +7657,15 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         to = at < 0 ? l->nrow - 1 : at;
         if (item->stateMask & LVIS_SELECTED) {
             int on = (item->state & LVIS_SELECTED) != 0, changed = 0;
+            /* a list of one selection drops the one it had for the one
+             * picked now, as the machine's does (exzel's
+             * listview-own.txt, line "singlesel") */
+            if (on && at >= 0 && (wnd->style & LVS_SINGLESEL))
+                for (int i = 0; i < l->nrow; i++)
+                    if (i != at && l->row[i].selected) {
+                        l->row[i].selected = 0;
+                        changed = 1;
+                    }
             for (int i = from; i <= to && i < l->nrow; i++)
                 if (i >= 0) {
                     changed |= l->row[i].selected != on;
@@ -7657,6 +7781,15 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case LVM_SETCOLUMNWIDTH: {
         int cx;
         l = list_of(wnd);
+        /* a List view has one width, every column's, and it is column 0
+         * that names it, as win32 has it */
+        if (l && lv_mode(wnd) == LVS_LIST) {
+            if ((int)wp != 0 || (int)(short)LOWORD(lp) <= 0)
+                return FALSE;
+            l->flow_w = (int)(short)LOWORD(lp);
+            InvalidateRect(wnd, NULL, FALSE);
+            return TRUE;
+        }
         if (!l || (int)wp < 0 || (int)wp >= l->ncol)
             return FALSE;
         cx = (int)(short)LOWORD(lp);
@@ -7680,6 +7813,23 @@ static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
          * nought, as win32's icon views do. */
         l = list_of(wnd);
         return l && lv_mode(wnd) == LVS_REPORT ? l->top : 0;
+    case LVM_GETCOUNTPERPAGE: {
+        /* The rows a Report shows whole; in List, the cells of the columns
+         * shown whole (Office's list: 15 in Details, 60 in List with four
+         * columns of 112 in 489). The icon views answer their count. */
+        ween_lv_layout g;
+        l = list_of(wnd);
+        if (!l)
+            return 0;
+        g = lv_layout(wnd, l);
+        if (lv_mode(wnd) == LVS_REPORT)
+            return g.visible;
+        if (lv_mode(wnd) == LVS_LIST) {
+            int cw = lv_flow_cell_w(wnd, l), across = cw > 0 ? g.view_w / cw : 1;
+            return g.flow_down * (across > 0 ? across : 1);
+        }
+        return l->nrow;
+    }
     case WM_KILLFOCUS:
         /* the keyboard went somewhere else: a rename that was waiting on the
          * clock is off, and so is the caret the view was drawing */

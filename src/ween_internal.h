@@ -420,6 +420,7 @@ void ween_set_modifiers(int shift, int ctrl, int alt);
  * one starts shown — a folder opens with it on the first item — and a click
  * in a list puts it away, an arrow key brings it back. */
 extern int ween_ui_focus_cues;
+extern int ween_ui_focus_kept;
 
 
 typedef struct ween_menuitem {
