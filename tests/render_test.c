@@ -211,6 +211,22 @@ static void test_drawtext_calcrect(void)
     ween_surface_free(&s);
 }
 
+/* A disabled option button's inside turns to the face, its white highlight
+ * round the bottom and right does not (win32; Excel's Options > Chart). */
+static void test_radio_inactive(void)
+{
+    ween_surface s;
+    ween_surface_init(&s, 16, 16);
+    ween_surface_clear(&s, WEEN_FACE);
+    ween_classic_radio(&s, 0, 0, 12, 12, DFCS_BUTTONRADIO | DFCS_INACTIVE);
+    CHECK((s.px[5 * s.w + 5] & 0xffffff) == (WEEN_FACE & 0xffffff),
+          "a disabled option button's inside is the face");
+    CHECK((s.px[5 * s.w + 11] & 0xffffff) == (WEEN_WHITE & 0xffffff) &&
+              (s.px[11 * s.w + 5] & 0xffffff) == (WEEN_WHITE & 0xffffff),
+          "and its highlight stays white");
+    ween_surface_free(&s);
+}
+
 int main(void)
 {
     /* Pin the dpi: these tests assert 96-dpi pixels and must not pick up the
@@ -220,6 +236,7 @@ int main(void)
     test_classic_dialog();
     test_drawtext_clips();
     test_drawtext_calcrect();
+    test_radio_inactive();
     test_text();
     test_marlett();
     test_dialog_units();

@@ -446,15 +446,17 @@ void ween_classic_check(ween_surface *s, int x, int y, int w, int h, unsigned fl
  * gets, since there is no bitmap for those.
  *
  *   . face   W white   S shadow   D dark shadow   K black (the dot) */
+/* W is the inside, which a disabled or pushed button fills with the face;
+ * H the white highlight round the bottom and right, which stays white. */
 static const char *const radio12[12] = {
-    "....SSSS....", "..SSDDDDSS..", ".SDDWWWWDDW.", ".SDWWWWWW.W.",
-    "SDWWWWWWWW.W", "SDWWWWWWWW.W", "SDWWWWWWWW.W", "SDWWWWWWWW.W",
-    ".SDWWWWWW.W.", ".S..WWWW..W.", "..WW....WW..", "....WWWW....",
+    "....SSSS....", "..SSDDDDSS..", ".SDDWWWWDDH.", ".SDWWWWWW.H.",
+    "SDWWWWWWWW.H", "SDWWWWWWWW.H", "SDWWWWWWWW.H", "SDWWWWWWWW.H",
+    ".SDWWWWWW.H.", ".S..WWWW..H.", "..HH....HH..", "....HHHH....",
 };
 static const char *const radio12_on[12] = {
-    "....SSSS....", "..SSDDDDSS..", ".SDDWWWWDDW.", ".SDWWWWWW.W.",
-    "SDWWWKKWWW.W", "SDWWKKKKWW.W", "SDWWKKKKWW.W", "SDWWWKKWWW.W",
-    ".SDWWWWWW.W.", ".S..WWWW..W.", "..WW....WW..", "....WWWW....",
+    "....SSSS....", "..SSDDDDSS..", ".SDDWWWWDDH.", ".SDWWWWWW.H.",
+    "SDWWWKKWWW.H", "SDWWKKKKWW.H", "SDWWKKKKWW.H", "SDWWWKKWWW.H",
+    ".SDWWWWWW.H.", ".S..WWWW..H.", "..HH....HH..", "....HHHH....",
 };
 
 static int radio_art(ween_surface *s, int x, int y, int d, unsigned flags)
@@ -471,6 +473,7 @@ static int radio_art(ween_surface *s, int x, int y, int d, unsigned flags)
                 px = (flags & (DFCS_INACTIVE | DFCS_PUSHED)) ? WEEN_FACE
                                                              : WEEN_WINDOWBG;
                 break;
+            case 'H': px = WEEN_WHITE; break;
             case 'S': px = WEEN_SHADOW; break;
             case 'D': px = WEEN_DKSHADOW; break;
             case 'K':
