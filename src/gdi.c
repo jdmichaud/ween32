@@ -1077,16 +1077,36 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
                    : last_space > at   ? last_space - at
                                        : (i > at ? i - at : 1);
             one.top = rect->top + line * step;
-            one.bottom = one.top + th;
+            /* Clipped by the caller's rectangle, not by the line's height:
+             * the rule under an access key falls a row below the glyphs of
+             * a small face. */
+            one.bottom = one.top + th > rect->bottom ? one.top + th : rect->bottom;
             {
                 int lw = ween_strike_text_width_w(f, text + at, take);
                 if (lw > widest)
                     widest = lw;
             }
-            if (!(format & DT_CALCRECT) && take > 0)
-                DrawTextW(dc, text + at, take, &one,
-                          (format & ~DT_WORDBREAK) | DT_SINGLELINE |
-                              DT_NOPREFIX);
+            if (!(format & DT_CALCRECT) && take > 0) {
+                UINT one_format =
+                    (format & ~(DT_WORDBREAK | DT_VCENTER)) |
+                    DT_SINGLELINE | DT_NOPREFIX;
+                if (underline >= at && underline < at + take) {
+                    /* The line with the access key: its '&' put back (and
+                     * any '&' of the text doubled), so that the letter is
+                     * underlined on whichever line it falls ("&Document
+                     * contents:" of Office's Properties). */
+                    WCHAR marked[1024];
+                    int m = 0;
+                    for (int k = at; k < at + take && m < 1022; k++) {
+                        if (k == underline || text[k] == '&')
+                            marked[m++] = '&';
+                        marked[m++] = text[k];
+                    }
+                    DrawTextW(dc, marked, m, &one, one_format & ~DT_NOPREFIX);
+                } else {
+                    DrawTextW(dc, text + at, take, &one, one_format);
+                }
+            }
             at += take;
             if (hard) { /* the break itself, CR LF counting as one */
                 if (at < len && text[at] == '\r')

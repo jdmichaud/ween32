@@ -224,6 +224,32 @@ static void test_drawtext_calcrect(void)
     ween_surface_free(&s);
 }
 
+/* The access key of a text on several lines is underlined on its line:
+ * "ab\n&cd" draws more than "ab\ncd" by the line under the c. */
+static void test_drawtext_prefix_lines(void)
+{
+    ween_surface s;
+    struct ween_dc dc;
+    int black[2] = { 0, 0 };
+    const char *texts[2] = { "ab\ncd", "ab\n&cd" };
+
+    ween_surface_init(&s, 60, 40);
+    memset(&dc, 0, sizeof(dc));
+    dc.s = &s;
+    dc.clip_w = s.w;
+    dc.clip_h = s.h;
+    dc.text_color = RGB(0, 0, 0);
+    for (int t = 0; t < 2; t++) {
+        RECT r = { 0, 0, 60, 40 };
+        ween_surface_clear(&s, WEEN_WHITE);
+        DrawTextA(&dc, texts[t], -1, &r, DT_WORDBREAK);
+        for (int i = 0; i < s.w * s.h; i++)
+            black[t] += (s.px[i] & 0xffffff) == 0;
+    }
+    CHECK(black[1] > black[0], "the access key of a second line is underlined");
+    ween_surface_free(&s);
+}
+
 /* A disabled option button's inside turns to the face, its white highlight
  * round the bottom and right does not (win32; Excel's Options > Chart). */
 static void test_radio_inactive(void)
@@ -249,6 +275,7 @@ int main(void)
     test_classic_dialog();
     test_drawtext_clips();
     test_drawtext_calcrect();
+    test_drawtext_prefix_lines();
     test_radio_inactive();
     test_text();
     test_marlett();
