@@ -911,6 +911,7 @@ pub extern fn PropertySheetA(header: *const PROPSHEETHEADERA) callconv(.c) INT_P
 pub extern fn BeginPaint(wnd: HWND, ps: *PAINTSTRUCT) callconv(.c) ?HDC;
 pub extern fn EndPaint(wnd: HWND, ps: *const PAINTSTRUCT) callconv(.c) BOOL;
 pub extern fn GetDC(wnd: ?HWND) callconv(.c) ?HDC;
+pub extern fn GetWindowDC(wnd: ?HWND) callconv(.c) ?HDC;
 pub extern fn ReleaseDC(wnd: ?HWND, dc: HDC) callconv(.c) c_int;
 
 /// What the device is, in the units that matter for scaling. `LOGPIXELSX`
