@@ -4810,8 +4810,12 @@ static void cb_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     rtext.left++;
     rtext.right++;
     button_label(wnd, dc, &rtext, DT_LEFT | DT_SINGLELINE);
-    if (ween_focus_get() == wnd && !(wnd->style & WS_DISABLED)) {
-        /* The rectangle goes round the label, not the box, and not round the
+    if (ween_focus_get() == wnd && !(wnd->style & WS_DISABLED) &&
+        ween_ui_focus_cues) {
+        /* Not while the focus cues are hidden (UISF_HIDEFOCUS), as a push
+         * button: Office's Save Options, opened from a menu, shows its
+         * focused check box without one.
+         * The rectangle goes round the label, not the box, and not round the
          * control either: the label's own rectangle with a pixel of margin
          * on every side. On a control sixteen pixels tall the two readings
          * agree, which is why the Folder Options pages could not tell them

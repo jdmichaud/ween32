@@ -318,6 +318,36 @@ int main(void)
               "beside the keys that were already there");
     }
 
+    /* A check box with the focus draws its focus rectangle only while the
+     * focus cues show, as a push button does: a dialog told UISF_HIDEFOCUS
+     * (opened by the mouse, or by a program that says so) shows none. */
+    {
+        struct ween_wnd *top = ween_top_level(g_check);
+        int ox, oy, shown = 0, hidden = 0;
+        SetFocus(g_check);
+        ween_client_origin(g_check, &ox, &oy);
+        for (int pass = 0; pass < 2; pass++) {
+            int n = 0;
+            SendMessageA(g_host, WM_CHANGEUISTATE,
+                         MAKEWPARAM(pass ? UIS_SET : UIS_CLEAR, UISF_HIDEFOCUS),
+                         0);
+            InvalidateRect(g_check, NULL, TRUE);
+            UpdateWindow(g_check);
+            for (int y = oy; y < oy + 18; y++)
+                for (int x = ox + 16; x < ox + 100; x++)
+                    n += (top->surface.px[(size_t)y * top->surface.w + x] &
+                          0xFFFFFF) == 0;
+            if (pass)
+                hidden = n;
+            else
+                shown = n;
+        }
+        CHECK(hidden < shown,
+              "a check box hides its focus rectangle with the focus cues");
+        SendMessageA(g_host, WM_CHANGEUISTATE,
+                     MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS), 0);
+    }
+
     DestroyWindow(g_host);
 
     if (g_failures) {
