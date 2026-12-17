@@ -5255,8 +5255,16 @@ static ween_list *list_of(HWND w)
 #define WEEN_LV_FLOW_PAD 10   /* and what follows the widest name in a cell */
 #define WEEN_LV_ICON_W 75     /* an Icons cell, and the picture in it */
 #define WEEN_LV_ICON_SIZE 32
-#define WEEN_LV_ICON_TOP 4    /* the picture sits this far down its cell */
-#define WEEN_LV_ICON_GAP 3    /* and the name this far under the picture */
+#define WEEN_LV_ICON_PAD 4    /* above the picture and under the name */
+/* Where the picture and the name sit in an Icons cell, measured on Office's
+ * New dialog (exzel's filedlg/new-* fixtures): the picture two pixels down,
+ * the box of the name four under it, as wide as its widest line and four,
+ * as high as its lines and two, centred in the cell with the odd pixel on
+ * the left, the text at its top and each line centred in it. */
+#define WEEN_LV_ICON_TOP 2
+#define WEEN_LV_ICON_GAP 4
+#define WEEN_LV_LABEL_PAD_W 4
+#define WEEN_LV_LABEL_PAD_H 2
 
 static int lv_mode(const struct ween_wnd *wnd)
 {
@@ -5365,8 +5373,8 @@ static int lv_icon_cell_h(HWND wnd)
 {
     const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
     int cell = f ? (f->cell_h ? f->cell_h : f->ascent - f->descent) : 13;
-    return WEEN_LV_ICON_TOP + WEEN_LV_ICON_SIZE + WEEN_LV_ICON_GAP + 2 * cell +
-           WEEN_LV_ICON_TOP;
+    return WEEN_LV_ICON_PAD + WEEN_LV_ICON_SIZE + 3 + 2 * cell +
+           WEEN_LV_ICON_PAD;
 }
 
 static int lv_content_w(const ween_list *l);
@@ -6059,43 +6067,63 @@ static void lv_paint_flow(HWND wnd, ween_list *l, HDC dc)
         lv_cell_rect(wnd, l, i, &c);
         if (icons) {
             /* the picture centred over the name, and the name centred under
-             * it — wrapped to a second line when it will not fit */
+             * it — wrapped to a second line when it will not fit. A picture
+             * selected while the view has the focus is blended half way with
+             * the highlight, as ILD_BLEND50 draws it. */
             int ix = ox + c.left + (WEEN_LV_ICON_W - icon_w) / 2;
             int iy = oy + c.top + WEEN_LV_ICON_TOP;
             int ty = iy + icon_h + WEEN_LV_ICON_GAP;
-            int room = WEEN_LV_ICON_W - 8, used = 0, line = 0;
-            if (images && l->row[i].image >= 0)
-                ween_imagelist_draw(images, l->row[i].image, &top->surface, ix,
-                                    iy);
-            while (used < len && line < 2 && f) {
-                int fit = len - used, w;
+            int room = WEEN_LV_ICON_W - 8, used = 0, lines = 0, widest = 0;
+            int from[2], count[2], width[2];
+            if (images && l->row[i].image >= 0) {
+                if (selected && sel_state == 2)
+                    ween_imagelist_draw_blend(images, l->row[i].image,
+                                              &top->surface, ix, iy, bar);
+                else
+                    ween_imagelist_draw(images, l->row[i].image,
+                                        &top->surface, ix, iy);
+            }
+            while (used < len && lines < 2 && f) {
+                int fit = len - used;
                 while (fit > 0 &&
-                       (w = ween_strike_text_width(f, t + used, fit)) > room)
+                       ween_strike_text_width(f, t + used, fit) > room)
                     fit--;
                 if (fit <= 0)
                     break;
-                if (line == 0 && used + fit < len) {
+                if (lines == 0 && used + fit < len) {
                     int back = fit; /* break at a space where there is one */
                     while (back > 0 && t[used + back] != ' ')
                         back--;
                     if (back > 0)
                         fit = back;
                 }
-                w = ween_strike_text_width(f, t + used, fit);
-                {
-                    int lx = ox + c.left + (WEEN_LV_ICON_W - w) / 2;
-                    if (selected)
-                        ween_surface_fill(&top->surface, lx - 1, ty, w + 2,
-                                          cell, bar);
-                    ween_strike_draw(f, &top->surface, lx, ty, t + used, fit,
-                                     selected && sel_state == 2 ? WEEN_WHITE
-                                                                : WEEN_BLACK);
-                }
+                from[lines] = used;
+                count[lines] = fit;
+                width[lines] = ween_strike_text_width(f, t + used, fit);
+                if (width[lines] > widest)
+                    widest = width[lines];
                 used += fit;
                 while (used < len && t[used] == ' ')
                     used++;
-                ty += cell;
-                line++;
+                lines++;
+            }
+            if (lines) {
+                int bw = widest + WEEN_LV_LABEL_PAD_W;
+                int bh = lines * cell + WEEN_LV_LABEL_PAD_H;
+                int bx = ox + c.left + (WEEN_LV_ICON_W - bw) / 2;
+                if (selected)
+                    ween_surface_fill(&top->surface, bx, ty, bw, bh, bar);
+                for (int k = 0; k < lines; k++)
+                    ween_strike_draw(f, &top->surface,
+                                     bx + (bw - width[k]) / 2, ty + k * cell,
+                                     t + from[k], count[k],
+                                     selected && sel_state == 2 ? WEEN_WHITE
+                                                                : WEEN_BLACK);
+                /* The dots round the name, laid out from the corner of the
+                 * view: the first falls a pixel in from it. */
+                if (ween_ui_focus_cues && focused && i == l->focus - 1)
+                    ween_surface_focus_rect_once(&top->surface, bx, ty, bw,
+                                                 bh, (ox + oy + 1) & 1);
             }
         } else {
             /* the picture, then the name beside it. The picture sits at the
@@ -6114,18 +6142,10 @@ static void lv_paint_flow(HWND wnd, ween_list *l, HDC dc)
                                  selected && sel_state == 2 ? WEEN_WHITE
                                                             : WEEN_BLACK);
         }
-        if (ween_ui_focus_cues && focused && i == l->focus - 1) {
-            if (icons)
-                ween_surface_focus_rect(&top->surface, ox + c.left,
-                                        oy + c.top, WEEN_LV_ICON_W,
-                                        c.bottom - c.top, 0);
-            else
-                ween_surface_focus_rect(&top->surface,
-                                        ox + c.left + icon_w + 1,
-                                        oy + c.top +
-                                            (WEEN_LV_FLOW_H - th) / 2,
-                                        tw + 3, th, 0);
-        }
+        if (ween_ui_focus_cues && focused && i == l->focus - 1 && !icons)
+            ween_surface_focus_rect(&top->surface, ox + c.left + icon_w + 1,
+                                    oy + c.top + (WEEN_LV_FLOW_H - th) / 2,
+                                    tw + 3, th, 0);
     }
     (void)dc;
 }

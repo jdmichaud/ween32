@@ -167,6 +167,28 @@ void ween_surface_focus_rect(ween_surface *s, int x, int y, int w, int h,
         focus_dot(s, i, y, phase);
 }
 
+/* The same dots inverted, each pixel of the edge once: the corners keep
+ * their dot. The name of an Icons view item is framed so (Office's New
+ * dialog: the top-left and bottom-left corners are dotted, over the
+ * highlight and over white alike). */
+void ween_surface_focus_rect_once(ween_surface *s, int x, int y, int w, int h,
+                                  int phase)
+{
+    int r = x + w - 1, b = y + h - 1;
+    if (w <= 0 || h <= 0)
+        return;
+    for (int i = x; i <= r; i++) {
+        focus_dot(s, i, y, phase);
+        if (b != y)
+            focus_dot(s, i, b, phase);
+    }
+    for (int j = y + 1; j < b; j++) {
+        focus_dot(s, x, j, phase);
+        if (r != x)
+            focus_dot(s, r, j, phase);
+    }
+}
+
 /* The same dots in a colour of their own rather than inverted. A view's
  * caret inverts what it lands on — on the machine's file-type list the dots
  * over a picked row come out the exact inverse of the highlight — but a

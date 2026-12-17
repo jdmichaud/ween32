@@ -67,6 +67,8 @@ void ween_surface_rect(ween_surface *s, int x, int y, int w, int h, ween_color c
 /* DrawFocusRect's dotted, inverting rectangle. */
 void ween_surface_focus_rect(ween_surface *s, int x, int y, int w, int h,
                              int phase);
+void ween_surface_focus_rect_once(ween_surface *s, int x, int y, int w, int h,
+                                  int phase);
 /* Where a DC may draw, in surface coordinates: its window, narrowed by
  * whatever IntersectClipRect has been given. */
 void ween_dc_clip_box(HDC dc, RECT *out);
