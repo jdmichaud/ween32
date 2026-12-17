@@ -100,6 +100,22 @@ static void test_unmanaged(void)
           "while a drop-down that never takes the keyboard is not");
     CHECK(ween_headless_unmanaged(top->backend_win),
           "nor is a window that stays above everything");
+    {
+        /* Managed, the palette still floats where it was put, as a window
+         * manager floats a tool window -- while the application's own
+         * window goes where the manager puts it. */
+        int px, py, ox, oy;
+        ween_headless_set_window_origin(50, 70);
+        ween_active_backend->origin(palette->backend_win, &px, &py);
+        ween_active_backend->origin(owner->backend_win, &ox, &oy);
+        CHECK(px == 10 && py == 10 && ox == 50 && oy == 70,
+              "the palette floats where it was put, its owner where the "
+              "manager put it");
+        MoveWindow(palette, 40, 30, 60, 40, FALSE);
+        ween_active_backend->origin(palette->backend_win, &px, &py);
+        CHECK(px == 40 && py == 30, "and goes where it is moved");
+        ween_headless_set_window_origin(0, 0);
+    }
     DestroyWindow(top);
     DestroyWindow(owner);
 }

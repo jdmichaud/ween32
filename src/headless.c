@@ -273,7 +273,9 @@ typedef struct {
     ween_letterbox box;
     int open;
     int cursor;    /* the shape last asked for, so a test can see it */
-    int unmanaged; /* placed by the application rather than by the manager */
+    int unmanaged; /* left alone by the window manager */
+    int placed;    /* placed by the application rather than by the manager:
+                    * an unmanaged window, or a tool window that floats */
     int x, y;      /* and, if it is, where it was placed */
     int shown;     /* on the screen: a window kept back writes no frame */
     int raised;    /* when it was last put in front, counting from one */
@@ -344,6 +346,7 @@ static void *hl_open(int x, int y, int w, int h, const char *title,
         memset(&g_wins[i], 0, sizeof(g_wins[i]));
         g_wins[i].open = 1;
         g_wins[i].unmanaged = unmanaged;
+        g_wins[i].placed = unmanaged;
         g_wins[i].x = x;
         g_wins[i].y = y;
         ween_letterbox_window(&g_wins[i].box, g_win_w ? g_win_w : w * ween_zoom(),
@@ -494,14 +497,25 @@ static void hl_origin(void *win, int *x, int *y)
     /* A window the manager placed is wherever the manager decided; one that
      * asked for a place — a menu, a box under a field — got it, and knowing
      * where it is is what lets a press over it be found. */
-    *x = (w->unmanaged ? w->x : g_win_x) + ox;
-    *y = (w->unmanaged ? w->y : g_win_y) + oy;
+    *x = (w->placed ? w->x : g_win_x) + ox;
+    *y = (w->placed ? w->y : g_win_y) + oy;
+}
+
+/* A tool window that belongs to another is one a window manager floats, at
+ * the place it asked for and wherever it is moved to afterwards -- a tiling
+ * one too: it is the application's windows the manager arranges, not their
+ * palettes. */
+static void hl_set_owner(void *win, void *owner, int kind)
+{
+    hl_win *w = win;
+    if (w && owner && kind == WEEN_KIND_UTILITY)
+        w->placed = 1;
 }
 
 static void hl_move_by(void *win, int dx, int dy)
 {
     hl_win *w = win;
-    if (w && w->unmanaged) {
+    if (w && w->placed) {
         w->x += dx;
         w->y += dy;
     }
@@ -581,6 +595,7 @@ const ween_backend *ween_backend_headless(void)
                                     .maximize = hl_maximize,
                                     .origin = hl_origin,
                                     .next_event = hl_next_event,
+                                    .set_owner = hl_set_owner,
                                     .close = hl_close };
     return &b;
 }
