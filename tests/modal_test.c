@@ -208,6 +208,28 @@ int main(void)
         DestroyWindow(box);
     }
 
+    /* A scroll bar in a template is the predefined atom 0x0084, which
+     * makes a SCROLLBAR control (the gallery of Excel's AutoFormat). */
+    {
+        static const dlg_item bar_items[] = {
+            { WS_CHILD | WS_VISIBLE | SBS_VERT, 10, 10, 11, 40, 77, 0x0084,
+              "", NULL, 0 },
+        };
+        static unsigned char bar_tmpl[512];
+        build_dialog_template(bar_tmpl, sizeof(bar_tmpl),
+                              WS_POPUP | WS_CAPTION, 60, 60, "Bar", bar_items, 1);
+        HWND box = CreateDialogIndirectParamA(NULL, (LPCDLGTEMPLATEA)bar_tmpl,
+                                              g_owner, dlg_proc, 0);
+        HWND bar = box ? GetDlgItem(box, 77) : NULL;
+        char cls[32] = "";
+        if (bar)
+            GetClassNameA(bar, cls, sizeof cls);
+        CHECK(bar != NULL && strcmp(cls, "SCROLLBAR") == 0,
+              "a template's scroll bar is a SCROLLBAR control");
+        if (box)
+            DestroyWindow(box);
+    }
+
     DestroyWindow(g_owner);
 
     if (g_failures) {

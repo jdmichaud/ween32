@@ -125,6 +125,8 @@ static const char *class_from_ord(WORD ord)
         return "STATIC";
     case 0x0083:
         return "LISTBOX";
+    case 0x0084:
+        return "SCROLLBAR";
     case 0x0085:
         return "COMBOBOX";
     default:
