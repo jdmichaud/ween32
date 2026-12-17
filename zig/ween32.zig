@@ -1105,6 +1105,7 @@ pub const WS_EX_CLIENTEDGE = 0x00000200;
 pub const WS_EX_CONTROLPARENT = 0x00010000;
 pub const WS_EX_CONTEXTHELP = 0x00000400;
 pub const WS_EX_NOACTIVATE = 0x08000000;
+pub const WS_EX_TOPMOST = 0x00000008;
 pub const WS_EX_STATICEDGE = 0x00020000;
 /// A window that takes files dropped on it. Nothing here acts on it yet;
 /// a program that accepts files still says so when it creates its window.

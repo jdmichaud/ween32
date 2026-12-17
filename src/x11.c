@@ -535,13 +535,13 @@ static void x11_present(void *win, const ween_surface *s, const RECT *damage)
 
 /* The desktop's size, in the pixels a window is measured in: at 2x a window
  * as wide as the screen is half as many of them. */
-/* Who put this window up, and whether it is a dialog.
+/* Who put this window up, and what kind of window it is.
  *
  * WM_TRANSIENT_FOR and _NET_WM_WINDOW_TYPE_DIALOG are the two things a window
  * manager reads to tell a modal box from an application: without them a
  * tiling one has every reason to give the box a tile of the screen, and the
  * Open dialog comes up as big as the display. */
-static void x11_set_owner(void *win, void *owner, int dialog)
+static void x11_set_owner(void *win, void *owner, int kind)
 {
     x11_win *xw = win;
     x11_win *ow = owner;
@@ -549,10 +549,16 @@ static void x11_set_owner(void *win, void *owner, int dialog)
         return;
     if (ow)
         XSetTransientForHint(g_dpy, xw->win, ow->win);
-    if (dialog) {
+    /* A tool window is a utility to the window manager: kept above the
+     * window it belongs to, floated by a tiling one, left off the task bar. */
+    if (kind != WEEN_KIND_NORMAL) {
         XAtom type = XInternAtom(g_dpy, "_NET_WM_WINDOW_TYPE", 0);
-        XAtom is_dialog = XInternAtom(g_dpy, "_NET_WM_WINDOW_TYPE_DIALOG", 0);
-        long value = (long)is_dialog;
+        XAtom is = XInternAtom(g_dpy,
+                               kind == WEEN_KIND_DIALOG
+                                   ? "_NET_WM_WINDOW_TYPE_DIALOG"
+                                   : "_NET_WM_WINDOW_TYPE_UTILITY",
+                               0);
+        long value = (long)is;
         XChangeProperty(g_dpy, xw->win, type, 4 /* XA_ATOM */, 32, 0, &value,
                         1);
     }

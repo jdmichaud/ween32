@@ -464,6 +464,8 @@ HCURSOR SetCursor(HCURSOR cursor);
 /* A window that does not take the keyboard when it appears — which is what a
  * menu is: the window under it keeps its focus, and its caret with it. */
 #define WS_EX_NOACTIVATE 0x08000000L
+/* A window above every window that is not, other applications' included. */
+#define WS_EX_TOPMOST 0x00000008L
 /* A question mark in the caption, before the close box. A window that has it
  * has no minimise or maximise box: the three do not share the strip. */
 #define WS_EX_CONTEXTHELP 0x00000400L

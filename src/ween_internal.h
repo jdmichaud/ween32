@@ -810,6 +810,11 @@ void ween_unquit_scripted(void);
 
 #define WEEN_WIN_UNMANAGED 1u /* a menu: no decoration, no management */
 
+/* What a managed window is to the window manager, which places, stacks and
+ * focuses each kind its own way: an application's window, a dialog, or a
+ * tool window (WS_EX_TOOLWINDOW: a palette, a floating toolbar). */
+enum { WEEN_KIND_NORMAL, WEEN_KIND_DIALOG, WEEN_KIND_UTILITY };
+
 /* The pointer shapes a backend must know: the classic set, which the window
  * system supplies. An application with cursor art of its own hands over a
  * ween_cursor instead; see below. */
@@ -877,11 +882,11 @@ typedef struct {
      * typing that was meant for the picture underneath goes into the palette
      * instead. May be NULL. */
     void (*no_activate)(void *win);
-    /* Whose window this one belongs to, and whether it is a dialog. A
-     * window manager that is told neither has no reason to treat a modal box
-     * differently from an application's main window: a tiling one gives it a
-     * tile of the screen, which is how a dialog comes up full screen. */
-    void (*set_owner)(void *win, void *owner, int dialog);
+    /* Whose window this one belongs to, and what kind it is (WEEN_KIND_*).
+     * A window manager that is told neither has no reason to treat a modal
+     * box differently from an application's main window: a tiling one gives
+     * it a tile of the screen, which is how a dialog comes up full screen. */
+    void (*set_owner)(void *win, void *owner, int kind);
     /* How big the screen is, in the pixels a window is measured in. A
      * backend without one leaves the numbers alone, and the classic default
      * stands — which is what keeps a headless render the same everywhere. */
@@ -965,6 +970,8 @@ void ween_headless_inject(ween_event ev);
 void ween_headless_set_window_size(int w, int h);
 void ween_headless_set_window_origin(int x, int y);
 void ween_headless_last_unmanaged_origin(int *x, int *y);
+/* Whether the window system was told to leave this window alone. */
+int ween_headless_unmanaged(const void *win);
 int ween_headless_cursor(void *backend_win); /* the shape last asked for */
 int ween_headless_window_shown(void *backend_win); /* on the screen, or kept back */
 /* When this window was last raised, counting from one. Zero for a window

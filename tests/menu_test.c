@@ -73,6 +73,37 @@ static void mouse(ween_ev_kind kind, int x, int y)
     ween_headless_inject(ev);
 }
 
+/* Which windows the window system leaves alone: on X11 such a window sits
+ * above every application's, so only transient ones may be -- a menu, a
+ * drop-down list, a tooltip: those that never take the keyboard, or that
+ * are meant to stay above everything. A tool palette, owned and without a
+ * caption, is a window the window manager keeps: above its owner, not above
+ * the terminal it was started from. */
+static void test_unmanaged(void)
+{
+    HWND owner = CreateWindowExA(0, "weenmenu", "owner",
+                                 WS_POPUP | WS_CAPTION, 0, 0, 200, 100, NULL,
+                                 NULL, NULL, NULL);
+    HWND palette = CreateWindowExA(WS_EX_TOOLWINDOW, "weenmenu", "",
+                                   WS_POPUP, 10, 10, 60, 40, owner, NULL, NULL,
+                                   NULL);
+    HWND drop = CreateWindowExA(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                "weenmenu", "", WS_POPUP, 10, 10, 60, 40,
+                                owner, NULL, NULL, NULL);
+    HWND top = CreateWindowExA(WS_EX_TOPMOST, "weenmenu", "", WS_POPUP, 10,
+                               10, 60, 40, NULL, NULL, NULL, NULL);
+    CHECK(!ween_headless_unmanaged(owner->backend_win),
+          "a window with a caption is managed");
+    CHECK(!ween_headless_unmanaged(palette->backend_win),
+          "and so is an owned tool palette without one");
+    CHECK(ween_headless_unmanaged(drop->backend_win),
+          "while a drop-down that never takes the keyboard is not");
+    CHECK(ween_headless_unmanaged(top->backend_win),
+          "nor is a window that stays above everything");
+    DestroyWindow(top);
+    DestroyWindow(owner);
+}
+
 int main(void)
 {
     setenv("WEEN32_DPI", "96", 1);
@@ -461,6 +492,7 @@ int main(void)
         SetMenu(w, NULL);
     }
 
+    test_unmanaged();
 
     if (g_failures) {
         printf("%d failure(s)\n", g_failures);

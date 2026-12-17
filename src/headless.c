@@ -308,6 +308,14 @@ void ween_headless_last_unmanaged_origin(int *x, int *y)
     *y = g_unmanaged_y;
 }
 
+int ween_headless_unmanaged(const void *win)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (g_wins[i].open && (const void *)&g_wins[i] == win)
+            return g_wins[i].unmanaged;
+    return 0;
+}
+
 static void *hl_open(int x, int y, int w, int h, const char *title,
                      unsigned flags)
 {

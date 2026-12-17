@@ -935,12 +935,18 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
             free(wnd);
             return NULL;
         }
-        /* A top-level with neither caption nor border is a menu or a
-         * tooltip: the window system should place it exactly and leave it
-         * alone. Anything with a caption is a window a person manages. */
-        unsigned wflags = (style & WS_CAPTION) == WS_CAPTION
-                              ? 0u
-                              : WEEN_WIN_UNMANAGED;
+        /* A top-level without a caption that never takes the keyboard, or
+         * stays above everything, is a menu, a drop-down list or a tooltip:
+         * the window system should place it exactly and leave it alone,
+         * which on X11 also puts it above every other application's
+         * windows. Any other window is one the window manager keeps -- a
+         * tool palette included, which win32 keeps above its owner only,
+         * not above the rest of the desktop. */
+        unsigned wflags = (style & WS_CAPTION) != WS_CAPTION &&
+                                  (ex_style &
+                                   (WS_EX_NOACTIVATE | WS_EX_TOPMOST))
+                              ? WEEN_WIN_UNMANAGED
+                              : 0u;
         wnd->backend_win =
             ween_active_backend->open(x, y, w, h, wnd->text, wflags);
         if (wnd->backend_win && (style & WS_THICKFRAME) &&
@@ -957,7 +963,9 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
             ween_active_backend->set_owner(
                 wnd->backend_win,
                 parent && parent->backend_win ? parent->backend_win : NULL,
-                is_dialog);
+                is_dialog                       ? WEEN_KIND_DIALOG
+                : ex_style & WS_EX_TOOLWINDOW ? WEEN_KIND_UTILITY
+                                                : WEEN_KIND_NORMAL);
         }
         /* A window is opened off the screen and appears when it is shown.
          * Without WS_VISIBLE it stays back — which is how a box that is made
