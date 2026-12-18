@@ -518,17 +518,25 @@ HWND CreateDialogParamA(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc,
  * One lookup and no directory: a BITMAP resource is a .bmp with its
  * fourteen-byte file header taken off, which is a plain DIB, and that is what
  * the image reader takes. A toolbar's strip of button pictures is the usual
- * reason to want one. */
+ * reason to want one. The name is a number or a string, as FindResource
+ * takes it: `LoadBitmapA(NULL, "FILEDLG")` finds the bitmap the script
+ * names FILEDLG. */
 HBITMAP LoadBitmapA(HINSTANCE inst, LPCSTR name)
 {
     unsigned size = 0;
-    int ok, id = res_number(name, &ok);
     const unsigned char *p;
+    res_key n, t;
+    HRSRC e;
     (void)inst;
-    if (!ok || id <= 0)
+    if (!name)
         return NULL;
-    p = res_find(WEEN_RT_BITMAP, id, &size);
-    if (!p || !size)
+    n = key_a(name);
+    t = key_num(WEEN_RT_BITMAP);
+    e = find_resource(&n, &t);
+    if (!e)
+        return NULL;
+    p = res_data((const unsigned char *)e, &size);
+    if (!size)
         return NULL;
     return ween_bitmap_from_dib(p, size);
 }
