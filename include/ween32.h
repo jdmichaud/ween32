@@ -301,6 +301,7 @@ typedef struct tagCREATESTRUCTA {
 #define WM_KEYDOWN 0x0100
 #define WM_KEYUP 0x0101
 #define WM_CHAR 0x0102
+#define WM_SYSCHAR 0x0106
 #define WM_COMMAND 0x0111
 #define WM_TIMER 0x0113
 #define WM_SYSCOMMAND 0x0112

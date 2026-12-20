@@ -2875,7 +2875,10 @@ BOOL TranslateMessage(const MSG *msg)
     unsigned ch;
     if (!msg || msg->message != WM_KEYDOWN)
         return FALSE;
-    ch = (unsigned)((msg->lParam >> 16) & 0xffff);
+    /* Bits 16 to 28, where the backend puts the character (route_event):
+     * bit 29 above them is Alt, and reading it as part of the character
+     * made Alt and a key that types nothing type U+2000. */
+    ch = (unsigned)((msg->lParam >> 16) & 0x1fff);
     if (!ch)
         switch (msg->wParam) { /* keys a layout always turns into characters */
         case VK_BACK:
@@ -2893,7 +2896,11 @@ BOOL TranslateMessage(const MSG *msg)
         default:
             return FALSE;
         }
-    post_msg(msg->hwnd, WM_CHAR, (WPARAM)ch, msg->lParam);
+    /* A key typed with Alt gives WM_SYSCHAR, as on Windows, where it comes
+     * from WM_SYSKEYDOWN: it is the menu's or the dialog's letter, and a
+     * window that types what WM_CHAR brings must not type it. */
+    post_msg(msg->hwnd, (msg->lParam & (1L << 29)) ? WM_SYSCHAR : WM_CHAR,
+             (WPARAM)ch, msg->lParam);
     return TRUE;
 }
 

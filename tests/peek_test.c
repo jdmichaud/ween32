@@ -174,6 +174,31 @@ int main(void)
           "and taken");
     CHECK(!PeekMessageA(&m, NULL, 0, 0, PM_REMOVE), "once");
 
+    /* The character of a key press rides in bits 16 to 28 of lParam; bit
+     * 29 is Alt, and a key typed with Alt gives WM_SYSCHAR, as on Windows. */
+    {
+        MSG key;
+        memset(&key, 0, sizeof key);
+        key.hwnd = top;
+        key.message = WM_KEYDOWN;
+        key.wParam = VK_DOWN;
+        key.lParam = (1L << 29) | 1; /* Alt+Down, which types nothing */
+        CHECK(!TranslateMessage(&key) &&
+                  !PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE),
+              "Alt and a key that types nothing posts no character");
+        key.wParam = 'A';
+        key.lParam = ((LPARAM)'a' << 16) | (1L << 29) | 1;
+        CHECK(TranslateMessage(&key) &&
+                  PeekMessageA(&m, NULL, 0, 0, PM_REMOVE) &&
+                  m.message == WM_SYSCHAR && m.wParam == 'a',
+              "Alt and a letter posts WM_SYSCHAR with the letter, Alt not in it");
+        key.lParam = ((LPARAM)'a' << 16) | 1;
+        CHECK(TranslateMessage(&key) &&
+                  PeekMessageA(&m, NULL, 0, 0, PM_REMOVE) &&
+                  m.message == WM_CHAR && m.wParam == 'a',
+              "and the letter alone posts WM_CHAR");
+    }
+
     DestroyWindow(other);
     DestroyWindow(top);
     if (g_failures) {
