@@ -1256,3 +1256,65 @@ int SetBkMode(HDC dc, int mode)
     dc->bk_mode = mode; /* text is always drawn transparent in v1 */
     return prev;
 }
+
+/* ---- the W forms ------------------------------------------------------------
+ *
+ * A face is named in ASCII ("Arial", "Tahoma"), so its name is converted and
+ * the A call made; the metrics name characters, which are the same numbers
+ * in both forms for the ones a strike here carries. */
+
+HFONT CreateFontW(int height, int width, int escapement, int orientation,
+                  int weight, DWORD italic, DWORD underline, DWORD strike_out,
+                  DWORD charset, DWORD out_precision, DWORD clip_precision,
+                  DWORD quality, DWORD pitch_and_family, LPCWSTR face_name)
+{
+    char *face = face_name ? ween_narrow_dup(face_name) : NULL;
+    HFONT f = CreateFontA(height, width, escapement, orientation, weight,
+                          italic, underline, strike_out, charset,
+                          out_precision, clip_precision, quality,
+                          pitch_and_family, face);
+    free(face);
+    return f;
+}
+
+HFONT CreateFontIndirectW(const LOGFONTW *lf)
+{
+    if (!lf)
+        return NULL;
+    return CreateFontW(lf->lfHeight, lf->lfWidth, lf->lfEscapement,
+                       lf->lfOrientation, lf->lfWeight, lf->lfItalic,
+                       lf->lfUnderline, lf->lfStrikeOut, lf->lfCharSet,
+                       lf->lfOutPrecision, lf->lfClipPrecision, lf->lfQuality,
+                       lf->lfPitchAndFamily, lf->lfFaceName);
+}
+
+BOOL GetTextMetricsW(HDC dc, TEXTMETRICW *tm)
+{
+    TEXTMETRICA a;
+    BOOL ok;
+    if (!tm)
+        return FALSE;
+    ok = GetTextMetricsA(dc, &a);
+    memset(tm, 0, sizeof *tm);
+    tm->tmHeight = a.tmHeight;
+    tm->tmAscent = a.tmAscent;
+    tm->tmDescent = a.tmDescent;
+    tm->tmInternalLeading = a.tmInternalLeading;
+    tm->tmExternalLeading = a.tmExternalLeading;
+    tm->tmAveCharWidth = a.tmAveCharWidth;
+    tm->tmMaxCharWidth = a.tmMaxCharWidth;
+    tm->tmWeight = a.tmWeight;
+    tm->tmOverhang = a.tmOverhang;
+    tm->tmDigitizedAspectX = a.tmDigitizedAspectX;
+    tm->tmDigitizedAspectY = a.tmDigitizedAspectY;
+    tm->tmFirstChar = ween_ansi_char(a.tmFirstChar);
+    tm->tmLastChar = ween_ansi_char(a.tmLastChar);
+    tm->tmDefaultChar = ween_ansi_char(a.tmDefaultChar);
+    tm->tmBreakChar = ween_ansi_char(a.tmBreakChar);
+    tm->tmItalic = a.tmItalic;
+    tm->tmUnderlined = a.tmUnderlined;
+    tm->tmStruckOut = a.tmStruckOut;
+    tm->tmPitchAndFamily = a.tmPitchAndFamily;
+    tm->tmCharSet = a.tmCharSet;
+    return ok;
+}

@@ -392,6 +392,66 @@ int main(void)
               wbuf[0] == 0x20AC && wbuf[1] == ' ',
           "EM_GETLINE in UTF-16 copies the line");
 
+    /* ---- fonts ---- */
+    {
+        static const WCHAR arial[] = { 'A', 'r', 'i', 'a', 'l', 0 };
+        HDC dc = GetDC(ansi);
+        TEXTMETRICA ta;
+        TEXTMETRICW tw;
+        SIZE sa, sw;
+        HFONT fa = CreateFontA(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, 0, 0, 0, 0,
+                               0, "Arial");
+        HFONT fw = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, 0, 0, 0, 0,
+                               0, arial);
+        SelectObject(dc, fa);
+        GetTextMetricsA(dc, &ta);
+        GetTextExtentPoint32A(dc, "hello", 5, &sa);
+        SelectObject(dc, fw);
+        GetTextMetricsW(dc, &tw);
+        GetTextExtentPoint32A(dc, "hello", 5, &sw);
+        CHECK(tw.tmHeight == ta.tmHeight && tw.tmAscent == ta.tmAscent &&
+                  tw.tmAveCharWidth == ta.tmAveCharWidth && sa.cx == sw.cx,
+              "CreateFontW and GetTextMetricsW give the font the A calls give");
+        SelectObject(dc, GetStockObject(SYSTEM_FONT));
+        DeleteObject(fa);
+        DeleteObject(fw);
+        ReleaseDC(ansi, dc);
+    }
+
+    /* ---- a list view and its W messages ---- */
+    {
+        static const WCHAR lv_class[] = { 'S', 'y', 's', 'L', 'i', 's', 't',
+                                          'V', 'i', 'e', 'w', '3', '2', 0 };
+        static const WCHAR head[] = { 'N', 'a', 'm', 'e', 0 };
+        static const WCHAR cell[] = { 0x20AC, '1', 0 };
+        HWND lv = CreateWindowExW(0, lv_class, NULL, WS_CHILD | LVS_REPORT,
+                                  0, 0, 200, 100, ansi, (HMENU)3, inst, NULL);
+        LVCOLUMNW col;
+        LVITEMW item;
+        WCHAR got[16];
+        memset(&col, 0, sizeof col);
+        col.mask = LVCF_TEXT | LVCF_WIDTH;
+        col.cx = 80;
+        col.pszText = (LPWSTR)head;
+        CHECK(lv && SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&col) == 0,
+              "LVM_INSERTCOLUMNW adds a column");
+        memset(&item, 0, sizeof item);
+        item.mask = LVIF_TEXT;
+        item.pszText = (LPWSTR)cell;
+        CHECK(SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&item) == 0,
+              "LVM_INSERTITEMW adds a row");
+        memset(&item, 0, sizeof item);
+        item.pszText = got;
+        item.cchTextMax = 16;
+        CHECK(SendMessageW(lv, LVM_GETITEMTEXTW, 0, (LPARAM)&item) == 2 &&
+                  got[0] == 0x20AC && got[1] == '1',
+              "LVM_GETITEMTEXTW reads its text back in UTF-16");
+        DestroyWindow(lv);
+    }
+
+    CHECK(GetCommandLineW() && GetCommandLineW()[0],
+          "GetCommandLineW gives the command line");
+
     CHECK(LoadCursorW(NULL, MAKEINTRESOURCEW(32512)) ==
               LoadCursorA(NULL, MAKEINTRESOURCEA(32512)),
           "LoadCursorW gives the stock arrow LoadCursorA gives");

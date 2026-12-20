@@ -2105,6 +2105,26 @@ static LRESULT notify_disp(HWND wnd, UINT code, int row, char *text)
     NMLVDISPINFOA nm;
     if (!wnd->parent)
         return 0;
+    /* A Unicode parent is sent the W notification, its text in UTF-16. */
+    if (IsWindowUnicode(wnd->parent)) {
+        NMLVDISPINFOW wn;
+        WCHAR *wide = text ? ween_wide_dup(text) : NULL;
+        LRESULT r;
+        if (text && !wide)
+            return 0;
+        memset(&wn, 0, sizeof wn);
+        wn.hdr.hwndFrom = wnd;
+        wn.hdr.idFrom = wnd->id;
+        wn.hdr.code = code == LVN_BEGINLABELEDITA ? LVN_BEGINLABELEDITW
+                      : code == LVN_ENDLABELEDITA ? LVN_ENDLABELEDITW
+                                                  : code;
+        wn.item.mask = LVIF_TEXT;
+        wn.item.iItem = row;
+        wn.item.pszText = wide;
+        r = SendMessageW(wnd->parent, WM_NOTIFY, (WPARAM)wnd->id, (LPARAM)&wn);
+        free(wide);
+        return r;
+    }
     memset(&nm, 0, sizeof(nm));
     nm.hdr.hwndFrom = wnd;
     nm.hdr.idFrom = wnd->id;
@@ -6865,9 +6885,103 @@ static HWND lv_begin_edit(HWND wnd, ween_list *l, int row)
     return l->edit;
 }
 
+static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+
+/* The W messages of a list view: the strings converted, the A message
+ * handled. Answers 1 when msg was one of them. */
+static int listview_wide(HWND wnd, UINT msg, WPARAM wp, LPARAM lp,
+                         LRESULT *out)
+{
+    switch (msg) {
+    case LVM_EDITLABELW:
+        *out = listview_proc(wnd, LVM_EDITLABELA, wp, lp);
+        return 1;
+    case LVM_INSERTCOLUMNW:
+    case LVM_SETCOLUMNW: {
+        const LVCOLUMNW *w = (const LVCOLUMNW *)lp;
+        LVCOLUMNA a;
+        char *text = NULL;
+        if (!w) {
+            *out = msg == LVM_INSERTCOLUMNW ? -1 : FALSE;
+            return 1;
+        }
+        memcpy(&a, w, sizeof a);
+        if (w->pszText) {
+            text = ween_narrow_dup(w->pszText);
+            a.pszText = text;
+        }
+        *out = listview_proc(wnd,
+                             msg == LVM_INSERTCOLUMNW ? LVM_INSERTCOLUMNA
+                                                      : LVM_SETCOLUMNA,
+                             wp, (LPARAM)&a);
+        free(text);
+        return 1;
+    }
+    case LVM_INSERTITEMW:
+    case LVM_SETITEMTEXTW: {
+        const LVITEMW *w = (const LVITEMW *)lp;
+        LVITEMA a;
+        char *text = NULL;
+        if (!w) {
+            *out = msg == LVM_INSERTITEMW ? -1 : FALSE;
+            return 1;
+        }
+        memcpy(&a, w, sizeof a);
+        if (w->pszText) {
+            text = ween_narrow_dup(w->pszText);
+            a.pszText = text;
+        }
+        *out = listview_proc(wnd,
+                             msg == LVM_INSERTITEMW ? LVM_INSERTITEMA
+                                                    : LVM_SETITEMTEXTA,
+                             wp, (LPARAM)&a);
+        free(text);
+        return 1;
+    }
+    case LVM_GETITEMW:
+    case LVM_GETITEMTEXTW: {
+        LVITEMW *w = (LVITEMW *)lp;
+        LVITEMA a;
+        char *buf = NULL;
+        if (!w) {
+            *out = 0;
+            return 1;
+        }
+        memcpy(&a, w, sizeof a);
+        if (w->pszText && w->cchTextMax > 0) {
+            buf = calloc((size_t)w->cchTextMax, 1);
+            if (!buf) {
+                *out = 0;
+                return 1;
+            }
+            a.pszText = buf;
+        }
+        *out = listview_proc(wnd,
+                             msg == LVM_GETITEMW ? LVM_GETITEMA
+                                                 : LVM_GETITEMTEXTA,
+                             wp, (LPARAM)&a);
+        if (buf) {
+            int n = 0;
+            for (; buf[n] && n < w->cchTextMax - 1; n++)
+                w->pszText[n] = ween_wide_char((unsigned char)buf[n]);
+            w->pszText[n] = 0;
+        }
+        w->iImage = a.iImage;
+        w->state = a.state;
+        free(buf);
+        return 1;
+    }
+    default:
+        return 0;
+    }
+}
+
 static LRESULT listview_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     ween_list *l;
+    LRESULT wide_out;
+    if (listview_wide(wnd, msg, wp, lp, &wide_out))
+        return wide_out;
     switch (msg) {
     case LVM_EDITLABELA:
         l = list_of(wnd);
@@ -9659,6 +9773,37 @@ static LRESULT toolbar_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return (LRESULT)(UINT_PTR)was;
         }
         return 0;
+    case TB_ADDBUTTONSW: {
+        /* The same buttons, a string among them in UTF-16; a number in
+         * iString is an index and stays one. */
+        const TBBUTTON *src = (const TBBUTTON *)lp;
+        int n = (int)wp;
+        TBBUTTON *a;
+        char **texts;
+        LRESULT r;
+        if (!src || n <= 0)
+            return FALSE;
+        a = calloc((size_t)n, sizeof *a);
+        texts = calloc((size_t)n, sizeof *texts);
+        if (!a || !texts) {
+            free(a);
+            free(texts);
+            return FALSE;
+        }
+        for (int i = 0; i < n; i++) {
+            a[i] = src[i];
+            if (src[i].iString && ((uintptr_t)src[i].iString >> 16)) {
+                texts[i] = ween_narrow_dup((const WCHAR *)src[i].iString);
+                a[i].iString = (INT_PTR)texts[i];
+            }
+        }
+        r = toolbar_proc(wnd, TB_ADDBUTTONSA, wp, (LPARAM)a);
+        for (int i = 0; i < n; i++)
+            free(texts[i]);
+        free(texts);
+        free(a);
+        return r;
+    }
     case TB_ADDBUTTONSA: {
         const TBBUTTON *src = (const TBBUTTON *)lp;
         int n = (int)wp;

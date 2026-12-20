@@ -69,6 +69,9 @@ typedef LONG_PTR LRESULT;
 typedef intptr_t INT_PTR;
 typedef char CHAR;
 typedef const CHAR *LPCSTR;
+typedef uint16_t WCHAR; /* UTF-16, the W calls' text */
+typedef WCHAR *LPWSTR;
+typedef const WCHAR *LPCWSTR;
 typedef CHAR *LPSTR;
 typedef void *LPVOID;
 typedef WORD ATOM;
@@ -1378,6 +1381,41 @@ typedef struct tagNMLVDISPINFOA {
     LVITEMA item;
 } NMLVDISPINFOA;
 
+/* The W forms. A list view takes both; it sends the W notifications to a
+ * Unicode parent, which is what DefWindowProc answers WM_NOTIFYFORMAT
+ * with for one. */
+typedef struct tagLVCOLUMNW {
+    UINT mask;
+    int fmt, cx;
+    LPWSTR pszText;
+    int cchTextMax, iSubItem, iImage, iOrder;
+} LVCOLUMNW;
+typedef struct tagLVITEMW {
+    UINT mask;
+    int iItem, iSubItem;
+    UINT state, stateMask;
+    LPWSTR pszText;
+    int cchTextMax, iImage;
+    LPARAM lParam;
+    int iIndent;
+    int iGroupId;
+    UINT cColumns;
+    PUINT puColumns;
+} LVITEMW;
+typedef struct tagNMLVDISPINFOW {
+    NMHDR hdr;
+    LVITEMW item;
+} NMLVDISPINFOW;
+#define LVM_GETITEMW (LVM_FIRST + 75)
+#define LVM_INSERTITEMW (LVM_FIRST + 77)
+#define LVM_SETCOLUMNW (LVM_FIRST + 96)
+#define LVM_INSERTCOLUMNW (LVM_FIRST + 97)
+#define LVM_GETITEMTEXTW (LVM_FIRST + 115)
+#define LVM_SETITEMTEXTW (LVM_FIRST + 116)
+#define LVM_EDITLABELW (LVM_FIRST + 118)
+#define LVN_BEGINLABELEDITW (0U - 175U)
+#define LVN_ENDLABELEDITW (0U - 176U)
+
 /* What a list view sends with LVN_COLUMNCLICK: iSubItem is the column, which
  * is what an app sorts on. */
 typedef struct tagNMLISTVIEW {
@@ -1632,6 +1670,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
  * takes an HINSTANCE ignores it, so this is a handle to say which program
  * rather than a way to reach into it. NULL names the program itself. */
 HINSTANCE GetModuleHandleA(LPCSTR name);
+HINSTANCE GetModuleHandleW(LPCWSTR name);
 
 /* ---- virtual keys ------------------------------------------------------- */
 
@@ -1907,6 +1946,52 @@ typedef struct tagTEXTMETRICA {
 } TEXTMETRICA, *PTEXTMETRICA, *LPTEXTMETRICA;
 BOOL GetTextMetricsA(HDC dc, TEXTMETRICA *tm);
 
+/* The W forms: the face in UTF-16, the characters of the metrics too. */
+typedef struct tagLOGFONTW {
+    LONG lfHeight;
+    LONG lfWidth;
+    LONG lfEscapement;
+    LONG lfOrientation;
+    LONG lfWeight;
+    BYTE lfItalic;
+    BYTE lfUnderline;
+    BYTE lfStrikeOut;
+    BYTE lfCharSet;
+    BYTE lfOutPrecision;
+    BYTE lfClipPrecision;
+    BYTE lfQuality;
+    BYTE lfPitchAndFamily;
+    WCHAR lfFaceName[LF_FACESIZE];
+} LOGFONTW, *PLOGFONTW, *LPLOGFONTW;
+typedef struct tagTEXTMETRICW {
+    LONG tmHeight;
+    LONG tmAscent;
+    LONG tmDescent;
+    LONG tmInternalLeading;
+    LONG tmExternalLeading;
+    LONG tmAveCharWidth;
+    LONG tmMaxCharWidth;
+    LONG tmWeight;
+    LONG tmOverhang;
+    LONG tmDigitizedAspectX;
+    LONG tmDigitizedAspectY;
+    WCHAR tmFirstChar;
+    WCHAR tmLastChar;
+    WCHAR tmDefaultChar;
+    WCHAR tmBreakChar;
+    BYTE tmItalic;
+    BYTE tmUnderlined;
+    BYTE tmStruckOut;
+    BYTE tmPitchAndFamily;
+    BYTE tmCharSet;
+} TEXTMETRICW, *PTEXTMETRICW, *LPTEXTMETRICW;
+BOOL GetTextMetricsW(HDC dc, TEXTMETRICW *tm);
+HFONT CreateFontW(int height, int width, int escapement, int orientation,
+                  int weight, DWORD italic, DWORD underline, DWORD strike_out,
+                  DWORD charset, DWORD out_precision, DWORD clip_precision,
+                  DWORD quality, DWORD pitch_and_family, LPCWSTR face_name);
+HFONT CreateFontIndirectW(const LOGFONTW *lf);
+
 /* Called once per face. Returning zero stops the enumeration, as win32's
  * does. The third argument is the font's type: this library has bitmap
  * strikes and nothing else, so it is always RASTER_FONTTYPE. */
@@ -2112,6 +2197,7 @@ HDC CreateCompatibleDC(HDC dc);
 BOOL DeleteDC(HDC dc);
 HBITMAP CreateCompatibleBitmap(HDC dc, int w, int h);
 int GetObjectA(HGDIOBJ obj, int size, LPVOID out);
+int GetObjectW(HGDIOBJ obj, int size, LPVOID out);
 
 HPEN CreatePen(int style, int width, COLORREF color);
 int SetROP2(HDC dc, int mode);
@@ -2529,6 +2615,7 @@ typedef struct {
 #define TB_ISBUTTONCHECKED (WM_USER + 10)
 #define TB_ISBUTTONENABLED (WM_USER + 9)
 #define TB_ADDBUTTONSA (WM_USER + 20)
+#define TB_ADDBUTTONSW (WM_USER + 68) /* iString a UTF-16 string */
 #define TB_BUTTONSTRUCTSIZE (WM_USER + 30)
 /* One button's own size, which is how a button that does not follow from
  * its label and its image gets the width it wants. */
@@ -3057,6 +3144,7 @@ BOOL TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved,
  * hands it over -- so an application takes its arguments the same way here
  * and there. */
 LPSTR GetCommandLineA(void);
+LPWSTR GetCommandLineW(void);
 
 int GetSystemMetrics(int index);
 
@@ -3084,6 +3172,7 @@ void GlobalMemoryStatus(LPMEMORYSTATUS status);
  * needed when there was not enough (Windows also sets
  * ERROR_INSUFFICIENT_BUFFER; there is no GetLastError here). ADVAPI32. */
 BOOL GetUserNameA(LPSTR buffer, DWORD *size);
+BOOL GetUserNameW(LPWSTR buffer, DWORD *size);
 BOOL GetWindowRect(HWND wnd, LPRECT rect);
 HWND GetParent(HWND wnd);
 BOOL ClientToScreen(HWND wnd, POINT *pt);
@@ -3219,9 +3308,6 @@ int GetTimeFormatA(LCID locale, DWORD flags, const SYSTEMTIME *st,
  * being Latin-1 here -- the character set the A-API of this library speaks.
  * A character with no Latin-1 spelling comes out as a question mark, which
  * is what WideCharToMultiByte does with a default character. */
-typedef uint16_t WCHAR;
-typedef WCHAR *LPWSTR;
-typedef const WCHAR *LPCWSTR;
 #define CP_ACP 0
 #define CP_UTF8 65001
 int MultiByteToWideChar(UINT page, DWORD flags, LPCSTR in, int in_len,

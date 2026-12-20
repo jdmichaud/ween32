@@ -1234,3 +1234,9 @@ int SetDIBits(HDC dc, HBITMAP bmp, UINT start, UINT lines, const void *bits,
     }
     return (int)lines;
 }
+
+/* A bitmap is described the same way in both forms. */
+int GetObjectW(HGDIOBJ obj, int size, LPVOID out)
+{
+    return GetObjectA(obj, size, out);
+}

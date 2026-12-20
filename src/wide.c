@@ -925,3 +925,45 @@ HMENU LoadMenuIndirectW(const void *tmpl)
 {
     return LoadMenuIndirectA(tmpl);
 }
+
+/* ---- the process ------------------------------------------------------------
+ *
+ * The command line and the user's name come from the system in UTF-8, which
+ * is what the A calls hand over as they are; the W calls decode it. */
+
+HINSTANCE GetModuleHandleW(LPCWSTR name)
+{
+    return name ? NULL : GetModuleHandleA(NULL);
+}
+
+LPWSTR GetCommandLineW(void)
+{
+    static WCHAR *line;
+    if (!line) {
+        const char *a = GetCommandLineA();
+        int n = MultiByteToWideChar(CP_UTF8, 0, a, -1, NULL, 0);
+        line = n > 0 ? malloc((size_t)n * sizeof *line) : NULL;
+        if (line)
+            MultiByteToWideChar(CP_UTF8, 0, a, -1, line, n);
+    }
+    return line;
+}
+
+BOOL GetUserNameW(LPWSTR buffer, DWORD *size)
+{
+    char name[512];
+    DWORD n = sizeof name;
+    int need;
+    if (!size)
+        return FALSE;
+    if (!GetUserNameA(name, &n))
+        return FALSE;
+    need = MultiByteToWideChar(CP_UTF8, 0, name, -1, NULL, 0);
+    if (!buffer || *size < (DWORD)need) {
+        *size = (DWORD)need;
+        return FALSE;
+    }
+    MultiByteToWideChar(CP_UTF8, 0, name, -1, buffer, need);
+    *size = (DWORD)need;
+    return TRUE;
+}
