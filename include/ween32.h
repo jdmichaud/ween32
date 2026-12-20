@@ -1577,6 +1577,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define SS_ETCHEDFRAME 0x00000012L
 #define SS_TYPEMASK 0x0000001FL
 #define SS_NOPREFIX 0x00000080L
+#define SS_NOTIFY 0x00000100L
 #define SS_CENTERIMAGE 0x00000200L
 #define SS_SUNKEN 0x00001000L
 
@@ -1618,6 +1619,9 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 
 /* ---- hit-test results --------------------------------------------------- */
 
+/* Under a point but not there for the mouse: the hit test goes on to the
+ * window below (a group box, a label without SS_NOTIFY). */
+#define HTTRANSPARENT (-1)
 #define HTNOWHERE 0
 #define HTCLIENT 1
 #define HTCAPTION 2

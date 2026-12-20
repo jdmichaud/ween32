@@ -2366,7 +2366,99 @@ BOOL EndPaint(HWND wnd, const PAINTSTRUCT *ps)
  * parent's clip, then its client area within that. Children of a shared
  * surface would otherwise scribble over each other — a long tree-view label
  * would run out past its own border. */
+static void paint_one(struct ween_wnd *w);
+
+/* The rectangle of a window on its top-level's surface, frame included. */
+static RECT surface_rect(struct ween_wnd *w)
+{
+    int ox, oy, edge = ween_border_width(w);
+    ween_client_origin(w, &ox, &oy);
+    RECT r = { ox - edge, oy - edge, ox - edge + w->w, oy - edge + w->h };
+    return r;
+}
+
+/* What is left of `in` once `cut` is taken out of it: up to four pieces,
+ * into `out`; their count. */
+static int rect_minus(RECT in, RECT cut, RECT *out)
+{
+    int n = 0;
+    if (cut.left >= in.right || cut.right <= in.left || cut.top >= in.bottom ||
+        cut.bottom <= in.top) {
+        out[0] = in;
+        return 1;
+    }
+    if (cut.top > in.top)
+        out[n++] = (RECT){ in.left, in.top, in.right, cut.top };
+    if (cut.bottom < in.bottom)
+        out[n++] = (RECT){ in.left, cut.bottom, in.right, in.bottom };
+    int t = cut.top > in.top ? cut.top : in.top;
+    int b = cut.bottom < in.bottom ? cut.bottom : in.bottom;
+    if (cut.left > in.left)
+        out[n++] = (RECT){ in.left, t, cut.left, b };
+    if (cut.right < in.right)
+        out[n++] = (RECT){ cut.right, t, in.right, b };
+    return n;
+}
+
+/* A window and what is in it. **A window with WS_CLIPSIBLINGS paints only
+ * where no sibling above it is**, as in win32: the siblings before it in the
+ * list are above it, and it is painted once for each piece the clip leaves
+ * once theirs are taken out. Without the style it paints over them, as in
+ * win32, where a sibling below is painted after the ones above it (the radio
+ * buttons inside a group box). */
+#define WEEN_CLIP_PIECES 32
 static void paint_tree(struct ween_wnd *w)
+{
+    struct ween_wnd *top = ween_top_level(w);
+    RECT outer, piece[WEEN_CLIP_PIECES];
+    int n = 1, cut = 0;
+
+    if (!w->visible || !w->parent || !(w->style & WS_CLIPSIBLINGS)) {
+        paint_one(w);
+        return;
+    }
+    ween_surface_get_clip(&top->surface, &outer);
+    piece[0] = outer;
+    for (struct ween_wnd *s = w->parent->first_child; s && s != w;
+         s = s->next_sibling) {
+        RECT next[WEEN_CLIP_PIECES], r;
+        int m = 0;
+        if (!s->visible)
+            continue;
+        r = surface_rect(s);
+        for (int i = 0; i < n && m >= 0; i++) {
+            RECT four[4];
+            int k = rect_minus(piece[i], r, four);
+            if (m + k > WEEN_CLIP_PIECES) {
+                m = -1; /* too many pieces: paint it all, as without the style */
+                break;
+            }
+            for (int j = 0; j < k; j++)
+                next[m++] = four[j];
+            cut |= k != 1 || memcmp(&four[0], &piece[i], sizeof four[0]);
+        }
+        if (m < 0) {
+            cut = 0;
+            break;
+        }
+        memcpy(piece, next, (size_t)m * sizeof next[0]);
+        n = m;
+    }
+    if (!cut) {
+        paint_one(w);
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        ween_surface_clip(&top->surface, piece[i].left, piece[i].top,
+                          piece[i].right - piece[i].left,
+                          piece[i].bottom - piece[i].top);
+        paint_one(w);
+    }
+    ween_surface_clip(&top->surface, outer.left, outer.top,
+                      outer.right - outer.left, outer.bottom - outer.top);
+}
+
+static void paint_one(struct ween_wnd *w)
 {
     struct ween_wnd *top = ween_top_level(w);
     RECT outer;
@@ -2957,22 +3049,47 @@ BOOL TranslateMessage(const MSG *msg)
 
 /* Route a mouse event to the child under the point (or the capture), sending
  * `msg` with client-relative coordinates. */
-/* The window under a point, however deep. A newly created child sits at the
- * top of the z-order, so the last one in the list that contains the point is
- * the one on top — the group box created before its radio buttons must not
- * swallow their clicks. Having found one, look inside it the same way: a
- * control may hold controls of its own, and it is the innermost that the
- * mouse belongs to. */
-static struct ween_wnd *child_at(struct ween_wnd *parent, int x, int y)
+/* Whether `c` lets the mouse through at (x, y) of its top-level window: it
+ * answers HTTRANSPARENT to WM_NCHITTEST, which carries the point on the
+ * screen, as in win32. */
+static int lets_through(struct ween_wnd *c, int x, int y)
+{
+    struct ween_wnd *top = ween_top_level(c);
+    LPARAM at = MAKELPARAM((WORD)(top->x + x), (WORD)(top->y + y));
+    return SendMessageA(c, WM_NCHITTEST, 0, at) == HTTRANSPARENT;
+}
+
+/* The window under a point inside `parent`, however deep, or NULL. The first
+ * child is the top of the z-order, as in win32 (a new child goes to the
+ * bottom), so the children are tried from the first. In each, what it holds
+ * is tried before it: a control may hold controls of its own, and it is the
+ * innermost that the mouse belongs to. A window that lets the mouse through
+ * is passed over, after its own children: a group box, made before its radio
+ * buttons and so above them, lets their clicks through, while a control
+ * nested inside it still gets its own. win32 does the same: it lists the
+ * windows under the point deepest first and asks each in turn. */
+static struct ween_wnd *window_at(struct ween_wnd *parent, int x, int y)
 {
     int cx0, cy0;
-    struct ween_wnd *hit = NULL;
     ween_client_origin(parent, &cx0, &cy0);
-    for (struct ween_wnd *c = parent->first_child; c; c = c->next_sibling)
-        if (c->visible && x - cx0 >= c->x && x - cx0 < c->x + c->w &&
-            y - cy0 >= c->y && y - cy0 < c->y + c->h)
-            hit = c;
-    return hit ? child_at(hit, x, y) : parent;
+    for (struct ween_wnd *c = parent->first_child; c; c = c->next_sibling) {
+        struct ween_wnd *in;
+        if (!c->visible || x - cx0 < c->x || x - cx0 >= c->x + c->w ||
+            y - cy0 < c->y || y - cy0 >= c->y + c->h)
+            continue;
+        in = window_at(c, x, y);
+        if (in)
+            return in;
+        if (!lets_through(c, x, y))
+            return c;
+    }
+    return NULL;
+}
+
+static struct ween_wnd *child_at(struct ween_wnd *parent, int x, int y)
+{
+    struct ween_wnd *hit = window_at(parent, x, y);
+    return hit ? hit : parent;
 }
 
 /* **WindowFromPoint**: the window under a point of the screen, the
@@ -5107,6 +5224,12 @@ static void button_click(HWND wnd)
 static LRESULT button_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    /* A group box sits above the buttons it holds, which were made after
+     * it; the clicks go through it to them, as in win32. */
+    case WM_NCHITTEST:
+        if (button_type(wnd) == BS_GROUPBOX)
+            return HTTRANSPARENT;
+        return DefWindowProcA(wnd, msg, wp, lp);
     case WM_LBUTTONDBLCLK:
         /* win32's BUTTON falls through to its press handling for all but the
          * owner-draw and radio styles, so clicking fast keeps working. */
@@ -5224,6 +5347,10 @@ static LRESULT button_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 static LRESULT static_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    /* A label is not there for the mouse unless it asks to be told of
+     * clicks: the window under it gets them, as in win32. */
+    case WM_NCHITTEST:
+        return (wnd->style & SS_NOTIFY) ? HTCLIENT : HTTRANSPARENT;
     /* A label says it is one, so that its access key goes to the control
      * after it (ween_mnemonic_target) -- found by asking, as win32 does, so
      * that a subclassed label is still a label. */

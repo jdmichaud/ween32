@@ -64,6 +64,15 @@ down. What has to be painted again is a short list of rectangles per
 top-level, and the tree is painted once per rectangle: a window between two
 that asked is left alone, as it is under Windows' update regions.
 
+The children of a window have one order, as in USER32: the first child is
+the top, a new child goes to the bottom, and `SetWindowPos(HWND_TOP)` puts
+one first. `GetWindow`, the Tab order, the hit test and painting all follow
+it. The hit test tries the children from the top, each one's own children
+before it, and passes over a window that answers `HTTRANSPARENT` to
+`WM_NCHITTEST` (a group box, a label without `SS_NOTIFY`). The children are
+painted from the top down, so one below paints over one above, unless it has
+`WS_CLIPSIBLINGS`: then it paints only where no visible sibling above it is.
+
 Text is in two forms, as in USER32. A window whose procedure came in by a
 `W` call (`RegisterClassW`, `SetWindowLongPtrW`) is a Unicode window: it
 keeps its text in UTF-16 and is handed the `W` form of every message that
