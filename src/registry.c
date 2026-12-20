@@ -20,6 +20,15 @@
  * The whole file is read once, on the first call, and written back whole
  * after every change. A settings file is a few hundred bytes and is written
  * when a program closes, so nothing here is worth a cache to go wrong.
+ *
+ * Text -- the names of keys and values, and the data of the three string
+ * types -- is held in UTF-8, and the file is written in it. Windows holds
+ * it in UTF-16 and the A calls convert to code page 1252; here the W calls
+ * convert from and to UTF-16 and the A calls from and to code page 1252,
+ * so a value set in either form reads back in both, as on Windows. Text in
+ * ASCII is the same bytes in UTF-8 and in the ANSI REGEDIT4 regedit writes;
+ * a file an older ween32 wrote in code page 1252 is still read, a string in
+ * it that is not UTF-8 being taken for code page 1252.
  */
 
 #define _POSIX_C_SOURCE 200112L /* mkdir */
@@ -80,6 +89,93 @@ static char *dup_str(const char *s)
     if (p)
         memcpy(p, s, n);
     return p;
+}
+
+/* ---- text in its three forms ---------------------------------------------- */
+
+static int is_string_type(DWORD type)
+{
+    return type == REG_SZ || type == REG_EXPAND_SZ || type == REG_MULTI_SZ;
+}
+
+/* UTF-8 out of n code units, NULs and all: a REG_MULTI_SZ has them inside. */
+static char *utf8_of_units(const WCHAR *w, size_t n, size_t *out_n)
+{
+    int len = n ? WideCharToMultiByte(CP_UTF8, 0, w, (int)n, NULL, 0, NULL, NULL)
+                : 0;
+    char *out = malloc((size_t)len + 1);
+    if (!out)
+        return NULL;
+    if (len)
+        WideCharToMultiByte(CP_UTF8, 0, w, (int)n, out, len, NULL, NULL);
+    out[len] = 0;
+    *out_n = (size_t)len;
+    return out;
+}
+
+static char *utf8_of_ansi(const char *a, size_t n, size_t *out_n)
+{
+    WCHAR *w = malloc((n ? n : 1) * sizeof *w);
+    char *out;
+    if (!w)
+        return NULL;
+    for (size_t i = 0; i < n; i++)
+        w[i] = ween_wide_char((unsigned char)a[i]);
+    out = utf8_of_units(w, n, out_n);
+    free(w);
+    return out;
+}
+
+/* The code units of UTF-8, into out (when there is one); their count. */
+static size_t units_of_utf8(const char *u, size_t n, WCHAR *out)
+{
+    int len = n ? MultiByteToWideChar(CP_UTF8, 0, u, (int)n, NULL, 0) : 0;
+    if (out && len)
+        MultiByteToWideChar(CP_UTF8, 0, u, (int)n, out, len);
+    return (size_t)len;
+}
+
+/* A name as the A calls give it, made the UTF-8 held here. */
+static char *name_of_ansi(const char *a)
+{
+    size_t n;
+    return a ? utf8_of_ansi(a, strlen(a), &n) : NULL;
+}
+
+static char *name_of_wide(const WCHAR *w)
+{
+    size_t n;
+    return w ? utf8_of_units(w, (size_t)ween_wide_len(w), &n) : NULL;
+}
+
+/* Text from the file: UTF-8, or code page 1252 when it is not UTF-8 -- what
+ * an older ween32 wrote. */
+static int valid_utf8(const unsigned char *s)
+{
+    while (*s) {
+        int n = *s < 0x80 ? 0 : (*s & 0xE0) == 0xC0 ? 1
+                              : (*s & 0xF0) == 0xE0 ? 2
+                              : (*s & 0xF8) == 0xF0 ? 3
+                                                    : -1;
+        if (n < 0)
+            return 0;
+        s++;
+        for (int i = 0; i < n; i++, s++)
+            if ((*s & 0xC0) != 0x80)
+                return 0;
+    }
+    return 1;
+}
+
+static char *file_text(char *s)
+{
+    size_t n;
+    char *u;
+    if (!s || valid_utf8((const unsigned char *)s))
+        return s;
+    u = utf8_of_ansi(s, strlen(s), &n);
+    free(s);
+    return u;
 }
 
 /* ---- where it lives ------------------------------------------------------ */
@@ -360,16 +456,22 @@ static void reg_load(void)
             if (!end)
                 continue;
             *end = 0;
-            cur = key_find(p);
-            if (!cur)
-                cur = key_add(p);
+            {
+                char *path = file_text(dup_str(p));
+                if (!path)
+                    continue;
+                cur = key_find(path);
+                if (!cur)
+                    cur = key_add(path);
+                free(path);
+            }
             continue;
         }
         if (!cur)
             continue; /* REGEDIT4, a blank line, or a value before any key */
         if (*p == '"') {
             p++;
-            name = read_quoted(&p);
+            name = file_text(read_quoted(&p));
         } else if (*p == '@') {
             p++;
             name = dup_str("");
@@ -379,7 +481,7 @@ static void reg_load(void)
         if (*p == '=')
             p++;
         if (*p == '"') {
-            char *text = (p++, read_quoted(&p));
+            char *text = (p++, file_text(read_quoted(&p)));
             if (text)
                 value_set(cur, name, REG_SZ, (unsigned char *)text,
                           (DWORD)strlen(text) + 1);
@@ -508,19 +610,16 @@ static LSTATUS open_handle(const char *path, PHKEY out)
     return ERROR_SUCCESS;
 }
 
-/* ---- the calls ------------------------------------------------------------ */
+/* ---- the calls ------------------------------------------------------------
+ *
+ * Each is written once on UTF-8 names; the A and W forms convert them, and
+ * the data of a string type, on the way in and on the way out. */
 
-LSTATUS RegCreateKeyExA(HKEY key, LPCSTR sub, DWORD reserved, LPSTR cls,
-                        DWORD options, REGSAM access, void *security,
-                        PHKEY out, DWORD *disposition)
+static LSTATUS create_key(HKEY key, const char *sub, PHKEY out,
+                          DWORD *disposition)
 {
     char path[1024];
     int existed;
-    (void)reserved;
-    (void)cls;
-    (void)options;
-    (void)access;
-    (void)security;
     if (!out)
         return ERROR_INVALID_PARAMETER;
     *out = NULL;
@@ -535,12 +634,9 @@ LSTATUS RegCreateKeyExA(HKEY key, LPCSTR sub, DWORD reserved, LPSTR cls,
     return open_handle(path, out);
 }
 
-LSTATUS RegOpenKeyExA(HKEY key, LPCSTR sub, DWORD options, REGSAM access,
-                      PHKEY out)
+static LSTATUS open_key(HKEY key, const char *sub, PHKEY out)
 {
     char path[1024];
-    (void)options;
-    (void)access;
     if (!out)
         return ERROR_INVALID_PARAMETER;
     *out = NULL;
@@ -561,13 +657,47 @@ LSTATUS RegCloseKey(HKEY key)
     return ERROR_SUCCESS;
 }
 
-LSTATUS RegQueryValueExA(HKEY key, LPCSTR name, DWORD *reserved, DWORD *type,
-                         BYTE *data, DWORD *size)
+/* The data of a value as the form asking reads it: a string type in UTF-16
+ * for the W form and in code page 1252 for the A form, its size counted in
+ * bytes of that form, terminators included, as Windows counts it. */
+static DWORD query_size(const reg_value *v, int wide)
+{
+    size_t units;
+    if (!is_string_type(v->type))
+        return v->size;
+    units = units_of_utf8((const char *)v->data, v->size, NULL);
+    return (DWORD)(wide ? units * sizeof(WCHAR) : units);
+}
+
+static void query_copy(const reg_value *v, int wide, BYTE *data)
+{
+    size_t units;
+    WCHAR *w;
+    if (!is_string_type(v->type)) {
+        memcpy(data, v->data, v->size);
+        return;
+    }
+    if (wide) {
+        units_of_utf8((const char *)v->data, v->size, (WCHAR *)(void *)data);
+        return;
+    }
+    units = units_of_utf8((const char *)v->data, v->size, NULL);
+    w = malloc((units ? units : 1) * sizeof *w);
+    if (!w)
+        return;
+    units_of_utf8((const char *)v->data, v->size, w);
+    for (size_t i = 0; i < units; i++)
+        data[i] = (BYTE)ween_narrow_char(w[i]);
+    free(w);
+}
+
+static LSTATUS query_value(HKEY key, const char *name, DWORD *type,
+                           BYTE *data, DWORD *size, int wide)
 {
     reg_key *k;
     reg_value *v;
     const char *path;
-    (void)reserved;
+    DWORD need;
     reg_ready();
     path = key_path(key);
     if (!path)
@@ -582,25 +712,30 @@ LSTATUS RegQueryValueExA(HKEY key, LPCSTR name, DWORD *reserved, DWORD *type,
      * how a program finds out what to allocate. */
     if (!size)
         return data ? ERROR_INVALID_PARAMETER : ERROR_SUCCESS;
+    need = query_size(v, wide);
     if (!data) {
-        *size = v->size;
+        *size = need;
         return ERROR_SUCCESS;
     }
-    if (*size < v->size) {
-        *size = v->size;
+    if (*size < need) {
+        *size = need;
         return ERROR_MORE_DATA;
     }
-    memcpy(data, v->data, v->size);
-    *size = v->size;
+    query_copy(v, wide, data);
+    *size = need;
     return ERROR_SUCCESS;
 }
 
-LSTATUS RegSetValueExA(HKEY key, LPCSTR name, DWORD reserved, DWORD type,
-                       const BYTE *data, DWORD size)
+/* The data arrives in the form of the call; a string type is held in
+ * UTF-8. */
+static LSTATUS set_value(HKEY key, const char *name, DWORD type,
+                         const BYTE *data, DWORD size, int wide)
 {
     reg_key *k;
     const char *path;
-    (void)reserved;
+    char *held = NULL;
+    size_t held_n = 0;
+    LSTATUS r = ERROR_SUCCESS;
     reg_ready();
     path = key_path(key);
     if (!path)
@@ -610,13 +745,24 @@ LSTATUS RegSetValueExA(HKEY key, LPCSTR name, DWORD reserved, DWORD type,
         k = key_add(path); /* a predefined key written to directly */
     if (!k || (size && !data))
         return ERROR_INVALID_PARAMETER;
+    if (is_string_type(type) && size) {
+        held = wide ? utf8_of_units((const WCHAR *)(const void *)data,
+                                    size / sizeof(WCHAR), &held_n)
+                    : utf8_of_ansi((const char *)data, size, &held_n);
+        if (!held)
+            return ERROR_ACCESS_DENIED;
+        data = (const BYTE *)held;
+        size = (DWORD)held_n;
+    }
     if (!value_set(k, name ? name : "", type, data, size))
-        return ERROR_ACCESS_DENIED;
-    reg_save();
-    return ERROR_SUCCESS;
+        r = ERROR_ACCESS_DENIED;
+    free(held);
+    if (r == ERROR_SUCCESS)
+        reg_save();
+    return r;
 }
 
-LSTATUS RegDeleteValueA(HKEY key, LPCSTR name)
+static LSTATUS delete_value(HKEY key, const char *name)
 {
     reg_key *k;
     const char *path;
@@ -635,4 +781,93 @@ LSTATUS RegDeleteValueA(HKEY key, LPCSTR name)
         return ERROR_SUCCESS;
     }
     return ERROR_FILE_NOT_FOUND;
+}
+
+/* ---- the A and W forms ---------------------------------------------------- */
+
+#define WITH_NAME(conv, in, body)                                              \
+    char *n_ = (in) ? conv(in) : NULL;                                         \
+    LSTATUS r_;                                                                \
+    if ((in) && !n_)                                                           \
+        return ERROR_ACCESS_DENIED;                                            \
+    r_ = (body);                                                               \
+    free(n_);                                                                  \
+    return r_;
+
+LSTATUS RegCreateKeyExA(HKEY key, LPCSTR sub, DWORD reserved, LPSTR cls,
+                        DWORD options, REGSAM access, void *security,
+                        PHKEY out, DWORD *disposition)
+{
+    (void)reserved;
+    (void)cls;
+    (void)options;
+    (void)access;
+    (void)security;
+    WITH_NAME(name_of_ansi, sub, create_key(key, n_, out, disposition))
+}
+
+LSTATUS RegCreateKeyExW(HKEY key, LPCWSTR sub, DWORD reserved, LPWSTR cls,
+                        DWORD options, REGSAM access, void *security,
+                        PHKEY out, DWORD *disposition)
+{
+    (void)reserved;
+    (void)cls;
+    (void)options;
+    (void)access;
+    (void)security;
+    WITH_NAME(name_of_wide, sub, create_key(key, n_, out, disposition))
+}
+
+LSTATUS RegOpenKeyExA(HKEY key, LPCSTR sub, DWORD options, REGSAM access,
+                      PHKEY out)
+{
+    (void)options;
+    (void)access;
+    WITH_NAME(name_of_ansi, sub, open_key(key, n_, out))
+}
+
+LSTATUS RegOpenKeyExW(HKEY key, LPCWSTR sub, DWORD options, REGSAM access,
+                      PHKEY out)
+{
+    (void)options;
+    (void)access;
+    WITH_NAME(name_of_wide, sub, open_key(key, n_, out))
+}
+
+LSTATUS RegQueryValueExA(HKEY key, LPCSTR name, DWORD *reserved, DWORD *type,
+                         BYTE *data, DWORD *size)
+{
+    (void)reserved;
+    WITH_NAME(name_of_ansi, name, query_value(key, n_, type, data, size, 0))
+}
+
+LSTATUS RegQueryValueExW(HKEY key, LPCWSTR name, DWORD *reserved, DWORD *type,
+                         BYTE *data, DWORD *size)
+{
+    (void)reserved;
+    WITH_NAME(name_of_wide, name, query_value(key, n_, type, data, size, 1))
+}
+
+LSTATUS RegSetValueExA(HKEY key, LPCSTR name, DWORD reserved, DWORD type,
+                       const BYTE *data, DWORD size)
+{
+    (void)reserved;
+    WITH_NAME(name_of_ansi, name, set_value(key, n_, type, data, size, 0))
+}
+
+LSTATUS RegSetValueExW(HKEY key, LPCWSTR name, DWORD reserved, DWORD type,
+                       const BYTE *data, DWORD size)
+{
+    (void)reserved;
+    WITH_NAME(name_of_wide, name, set_value(key, n_, type, data, size, 1))
+}
+
+LSTATUS RegDeleteValueA(HKEY key, LPCSTR name)
+{
+    WITH_NAME(name_of_ansi, name, delete_value(key, n_))
+}
+
+LSTATUS RegDeleteValueW(HKEY key, LPCWSTR name)
+{
+    WITH_NAME(name_of_wide, name, delete_value(key, n_))
 }

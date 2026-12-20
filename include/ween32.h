@@ -3470,6 +3470,17 @@ LSTATUS RegQueryValueExA(HKEY key, LPCSTR name, DWORD *reserved, DWORD *type,
 LSTATUS RegSetValueExA(HKEY key, LPCSTR name, DWORD reserved, DWORD type,
                        const BYTE *data, DWORD size);
 LSTATUS RegDeleteValueA(HKEY key, LPCSTR name);
+/* The W forms: names and the data of the string types in UTF-16. */
+LSTATUS RegCreateKeyExW(HKEY key, LPCWSTR sub, DWORD reserved, LPWSTR cls,
+                        DWORD options, REGSAM access, void *security,
+                        PHKEY out, DWORD *disposition);
+LSTATUS RegOpenKeyExW(HKEY key, LPCWSTR sub, DWORD options, REGSAM access,
+                      PHKEY out);
+LSTATUS RegQueryValueExW(HKEY key, LPCWSTR name, DWORD *reserved, DWORD *type,
+                         BYTE *data, DWORD *size);
+LSTATUS RegSetValueExW(HKEY key, LPCWSTR name, DWORD reserved, DWORD type,
+                       const BYTE *data, DWORD size);
+LSTATUS RegDeleteValueW(HKEY key, LPCWSTR name);
 
 #define CF_TEXT 1
 #define CF_BITMAP 2

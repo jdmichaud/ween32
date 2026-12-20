@@ -197,6 +197,84 @@ int main(void)
         RegCloseKey(key);
     }
 
+    /* ---- the W forms (docs of Exzel, phase 0, item 7d) ---- */
+    {
+        static const WCHAR sub_w[] = { 'S', 'o', 'f', 't', 'w', 'a', 'r', 'e',
+                                       '\\', 'w', 'e', 'e', 'n', '3', '2',
+                                       't', 'e', 's', 't', 0 };
+        static const WCHAR name_w[] = { 'g', 'r', 'e', 'e', 'k', 0 };
+        static const WCHAR value_w[] = { 0x20AC, ' ', 0x03A9, 0 }; /* € Ω */
+        WCHAR back_w[16];
+        char *file;
+        key = NULL;
+        CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, sub_w, 0, NULL, 0, KEY_WRITE,
+                              NULL, &key, &disp) == ERROR_SUCCESS,
+              "RegCreateKeyExW opens the key RegCreateKeyExA made");
+        CHECK(RegSetValueExW(key, name_w, 0, REG_SZ, (const BYTE *)value_w,
+                             sizeof value_w) == ERROR_SUCCESS,
+              "RegSetValueExW stores a text in UTF-16");
+        size = sizeof back_w;
+        CHECK(RegQueryValueExW(key, name_w, NULL, &type, (BYTE *)back_w,
+                               &size) == ERROR_SUCCESS &&
+                  type == REG_SZ && size == sizeof value_w &&
+                  memcmp(back_w, value_w, sizeof value_w) == 0,
+              "RegQueryValueExW reads it back unchanged, its size in bytes of UTF-16");
+        size = sizeof text;
+        CHECK(RegQueryValueExA(key, "greek", NULL, &type, (BYTE *)text,
+                               &size) == ERROR_SUCCESS &&
+                  size == 4 && !strcmp(text, "\x80 ?"),
+              "RegQueryValueExA reads it in code page 1252, the omega as ?");
+        size = 2;
+        CHECK(RegQueryValueExW(key, name_w, NULL, NULL, (BYTE *)back_w,
+                               &size) == ERROR_MORE_DATA &&
+                  size == sizeof value_w,
+              "a buffer too small for it is told the size in UTF-16");
+        RegSetValueExA(key, "latin", 0, REG_SZ, (const BYTE *)"\xe9t\xe9", 4);
+        file = slurp(g_path);
+        CHECK(file && strstr(file, "\"greek\"=\"\xe2\x82\xac \xce\xa9\"") &&
+                  strstr(file, "\"latin\"=\"\xc3\xa9t\xc3\xa9\""),
+              "the file holds both texts in UTF-8");
+        free(file);
+        RegCloseKey(key);
+        ween_registry_forget();
+        key = NULL;
+        RegOpenKeyExW(HKEY_CURRENT_USER, sub_w, 0, KEY_READ, &key);
+        size = sizeof back_w;
+        CHECK(RegQueryValueExW(key, name_w, NULL, &type, (BYTE *)back_w,
+                               &size) == ERROR_SUCCESS &&
+                  memcmp(back_w, value_w, sizeof value_w) == 0,
+              "and the omega comes back from the file");
+        size = sizeof text;
+        CHECK(RegQueryValueExA(key, "latin", NULL, &type, (BYTE *)text,
+                               &size) == ERROR_SUCCESS &&
+                  size == 4 && !strcmp(text, "\xe9t\xe9"),
+              "a text set in code page 1252 reads back in it");
+        CHECK(RegDeleteValueW(key, name_w) == ERROR_SUCCESS &&
+                  RegQueryValueExW(key, name_w, NULL, NULL, NULL, &size) ==
+                      ERROR_FILE_NOT_FOUND,
+              "RegDeleteValueW takes a value away");
+        RegCloseKey(key);
+    }
+
+    /* A file an older ween32 wrote, in code page 1252. */
+    {
+        FILE *f = fopen(g_path, "wb");
+        if (f) {
+            fputs("REGEDIT4\n\n[HKEY_CURRENT_USER\\Software\\old]\n"
+                  "\"name\"=\"caf\xe9\"\n", f);
+            fclose(f);
+        }
+        ween_registry_forget();
+        key = NULL;
+        RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\old", 0, KEY_READ, &key);
+        size = sizeof text;
+        CHECK(key && RegQueryValueExA(key, "name", NULL, &type, (BYTE *)text,
+                                      &size) == ERROR_SUCCESS &&
+                  !strcmp(text, "caf\xe9"),
+              "a file in code page 1252 is still read as it was written");
+        RegCloseKey(key);
+    }
+
     ween_registry_forget();
     remove(g_path);
 
