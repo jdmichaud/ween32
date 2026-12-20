@@ -37,8 +37,6 @@ pub const LPCSTR = [*:0]const u8;
 pub const LPSTR = [*:0]u8;
 pub const WCHAR = u16;
 pub const LPCWSTR = [*:0]const u16;
-pub const LPWSTR = [*:0]u16;
-
 pub const TRUE: BOOL = 1;
 pub const FALSE: BOOL = 0;
 
@@ -987,6 +985,169 @@ pub extern fn DrawFocusRect(dc: HDC, rect: *const RECT) callconv(.c) BOOL;
 pub extern fn IntersectClipRect(dc: HDC, left: i32, top: i32, right: i32, bottom: i32) callconv(.c) i32;
 pub extern fn GetDIBits(dc: ?HDC, bmp: HBITMAP, start: UINT, lines: UINT, bits: ?*anyopaque, info: *BITMAPINFO, usage: UINT) callconv(.c) c_int;
 pub extern fn SetDIBits(dc: ?HDC, bmp: HBITMAP, start: UINT, lines: UINT, bits: *const anyopaque, info: *const BITMAPINFO, usage: UINT) callconv(.c) c_int;
+
+// ---- the W forms ---------------------------------------------------------
+// A window whose procedure came in by a W call (RegisterClassW,
+// SetWindowLongPtrW) keeps its text in UTF-16 and is handed the W form of
+// every message that carries text; ween32 converts a message sent in one
+// form to a window of the other, as Windows does (include/ween32.h,
+// "Unicode windows").
+
+pub const LPWSTR = [*:0]u16;
+
+pub const WNDCLASSW = extern struct {
+    style: UINT = 0,
+    lpfnWndProc: WNDPROC,
+    cbClsExtra: c_int = 0,
+    cbWndExtra: c_int = 0,
+    hInstance: HINSTANCE = null,
+    hIcon: HICON = null,
+    hCursor: HCURSOR = null,
+    hbrBackground: ?HBRUSH = null,
+    lpszMenuName: ?LPCWSTR_RESOURCE = null,
+    lpszClassName: LPCWSTR,
+};
+
+pub const CREATESTRUCTW = extern struct {
+    lpCreateParams: ?*anyopaque,
+    hInstance: HINSTANCE,
+    hMenu: HMENU,
+    hwndParent: ?HWND,
+    cy: c_int,
+    cx: c_int,
+    y: c_int,
+    x: c_int,
+    style: LONG,
+    lpszName: ?LPCWSTR,
+    lpszClass: ?LPCWSTR_RESOURCE,
+    dwExStyle: DWORD,
+};
+
+pub extern fn RegisterClassW(wc: *const WNDCLASSW) callconv(.c) ATOM;
+pub extern fn RegisterWindowMessageW(name: LPCWSTR) callconv(.c) UINT;
+pub extern fn CreateWindowExW(ex_style: DWORD, class_name: LPCWSTR_RESOURCE, window_name: ?LPCWSTR, style: DWORD, x: c_int, y: c_int, w: c_int, h: c_int, parent: ?HWND, menu: HMENU, inst: HINSTANCE, param: ?*anyopaque) callconv(.c) ?HWND;
+pub extern fn IsWindowUnicode(wnd: HWND) callconv(.c) BOOL;
+pub extern fn SetWindowTextW(wnd: HWND, text: LPCWSTR) callconv(.c) BOOL;
+pub extern fn GetWindowTextW(wnd: HWND, out: LPWSTR, max: c_int) callconv(.c) c_int;
+pub extern fn GetWindowTextLengthW(wnd: HWND) callconv(.c) c_int;
+pub extern fn GetClassNameW(wnd: HWND, out: LPWSTR, max: c_int) callconv(.c) c_int;
+pub extern fn GetDlgItemTextW(dlg: HWND, id: c_int, out: LPWSTR, max: c_int) callconv(.c) UINT;
+pub extern fn SetDlgItemTextW(dlg: HWND, id: c_int, text: LPCWSTR) callconv(.c) BOOL;
+pub extern fn GetWindowLongW(wnd: HWND, index: c_int) callconv(.c) LONG;
+pub extern fn SetWindowLongW(wnd: HWND, index: c_int, value: LONG) callconv(.c) LONG;
+pub extern fn GetWindowLongPtrW(wnd: HWND, index: c_int) callconv(.c) LONG_PTR;
+pub extern fn SetWindowLongPtrW(wnd: HWND, index: c_int, value: LONG_PTR) callconv(.c) LONG_PTR;
+pub extern fn CallWindowProcW(proc: WNDPROC, wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn DefWindowProcW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn SendMessageW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn SendDlgItemMessageW(dlg: HWND, id: c_int, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn PostMessageW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) BOOL;
+pub extern fn GetMessageW(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT) callconv(.c) BOOL;
+pub extern fn PeekMessageW(msg: *MSG, wnd: ?HWND, min: UINT, max: UINT, remove: UINT) callconv(.c) BOOL;
+pub extern fn DispatchMessageW(msg: *const MSG) callconv(.c) LRESULT;
+pub extern fn IsDialogMessageW(dlg: HWND, msg: *MSG) callconv(.c) BOOL;
+pub extern fn TranslateAcceleratorW(wnd: HWND, table: HACCEL, msg: *MSG) callconv(.c) c_int;
+pub extern fn DefDlgProcW(dlg: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn CreateDialogParamW(inst: HINSTANCE, name: LPCWSTR_RESOURCE, owner: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) ?HWND;
+pub extern fn DialogBoxParamW(inst: HINSTANCE, name: LPCWSTR_RESOURCE, owner: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) INT_PTR;
+pub extern fn CreateDialogIndirectParamW(inst: HINSTANCE, tmpl: *const DLGTEMPLATE, parent: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) ?HWND;
+pub extern fn DialogBoxIndirectParamW(inst: HINSTANCE, tmpl: *const DLGTEMPLATE, owner: ?HWND, proc: DLGPROC, param: LPARAM) callconv(.c) INT_PTR;
+pub extern fn MessageBoxW(owner: ?HWND, text: LPCWSTR, caption: ?LPCWSTR, kind: UINT) callconv(.c) c_int;
+pub extern fn AppendMenuW(menu: HMENU, flags: UINT, id: UINT_PTR, text: ?LPCWSTR) callconv(.c) BOOL;
+pub extern fn InsertMenuW(menu: HMENU, before: UINT, flags: UINT, id: usize, text: ?LPCWSTR) callconv(.c) BOOL;
+pub extern fn ModifyMenuW(menu: HMENU, item: UINT, flags: UINT, id: UINT_PTR, text: ?LPCWSTR) callconv(.c) BOOL;
+pub extern fn GetMenuStringW(menu: HMENU, item: UINT, out: ?LPWSTR, max: c_int, flags: UINT) callconv(.c) c_int;
+pub extern fn LoadCursorW(inst: HINSTANCE, name: LPCWSTR_RESOURCE) callconv(.c) HCURSOR;
+pub extern fn LoadIconW(inst: HINSTANCE, name: LPCWSTR_RESOURCE) callconv(.c) HICON;
+pub extern fn LoadBitmapW(inst: HINSTANCE, name: LPCWSTR_RESOURCE) callconv(.c) ?HBITMAP;
+pub extern fn LoadMenuW(instance: HINSTANCE, name: LPCWSTR_RESOURCE) callconv(.c) HMENU;
+pub extern fn LoadAcceleratorsW(instance: HINSTANCE, name: LPCWSTR_RESOURCE) callconv(.c) HACCEL;
+pub extern fn LoadImageW(inst: HINSTANCE, name: LPCWSTR_RESOURCE, kind: UINT, cx: c_int, cy: c_int, flags: UINT) callconv(.c) HANDLE;
+pub extern fn GetModuleHandleW(name: ?LPCWSTR) callconv(.c) HINSTANCE;
+pub extern fn GetCommandLineW() callconv(.c) LPWSTR;
+pub extern fn GetUserNameW(buffer: ?LPWSTR, size: *DWORD) callconv(.c) BOOL;
+pub extern fn RegCreateKeyExW(key: HKEY, sub: LPCWSTR, reserved: DWORD, class: ?LPWSTR, options: DWORD, access: REGSAM, security: ?*anyopaque, out: *HKEY, disposition: ?*DWORD) callconv(.c) LSTATUS;
+pub extern fn RegOpenKeyExW(key: HKEY, sub: LPCWSTR, options: DWORD, access: REGSAM, out: *HKEY) callconv(.c) LSTATUS;
+pub extern fn RegQueryValueExW(key: HKEY, name: ?LPCWSTR, reserved: ?*DWORD, kind: ?*DWORD, data: ?[*]BYTE, size: ?*DWORD) callconv(.c) LSTATUS;
+pub extern fn RegSetValueExW(key: HKEY, name: ?LPCWSTR, reserved: DWORD, kind: DWORD, data: ?[*]const BYTE, size: DWORD) callconv(.c) LSTATUS;
+pub extern fn RegDeleteValueW(key: HKEY, name: ?LPCWSTR) callconv(.c) LSTATUS;
+
+pub const LOGFONTW = extern struct {
+    lfHeight: LONG = 0,
+    lfWidth: LONG = 0,
+    lfEscapement: LONG = 0,
+    lfOrientation: LONG = 0,
+    lfWeight: LONG = 0,
+    lfItalic: BYTE = 0,
+    lfUnderline: BYTE = 0,
+    lfStrikeOut: BYTE = 0,
+    lfCharSet: BYTE = 0,
+    lfOutPrecision: BYTE = 0,
+    lfClipPrecision: BYTE = 0,
+    lfQuality: BYTE = 0,
+    lfPitchAndFamily: BYTE = 0,
+    lfFaceName: [LF_FACESIZE]u16 = std.mem.zeroes([LF_FACESIZE]u16),
+};
+
+pub const TEXTMETRICW = extern struct {
+    tmHeight: LONG = 0,
+    tmAscent: LONG = 0,
+    tmDescent: LONG = 0,
+    tmInternalLeading: LONG = 0,
+    tmExternalLeading: LONG = 0,
+    tmAveCharWidth: LONG = 0,
+    tmMaxCharWidth: LONG = 0,
+    tmWeight: LONG = 0,
+    tmOverhang: LONG = 0,
+    tmDigitizedAspectX: LONG = 0,
+    tmDigitizedAspectY: LONG = 0,
+    tmFirstChar: u16 = 0,
+    tmLastChar: u16 = 0,
+    tmDefaultChar: u16 = 0,
+    tmBreakChar: u16 = 0,
+    tmItalic: BYTE = 0,
+    tmUnderlined: BYTE = 0,
+    tmStruckOut: BYTE = 0,
+    tmPitchAndFamily: BYTE = 0,
+    tmCharSet: BYTE = 0,
+};
+
+pub extern fn CreateFontW(height: c_int, width: c_int, escapement: c_int, orientation: c_int, weight: c_int, italic: DWORD, underline: DWORD, strike_out: DWORD, charset: DWORD, out_precision: DWORD, clip_precision: DWORD, quality: DWORD, pitch_and_family: DWORD, face_name: ?LPCWSTR) callconv(.c) ?HFONT;
+pub extern fn CreateFontIndirectW(lf: *const LOGFONTW) callconv(.c) ?HFONT;
+pub extern fn GetTextMetricsW(dc: HDC, tm: *TEXTMETRICW) callconv(.c) BOOL;
+pub extern fn GetObjectW(obj: HGDIOBJ, size: c_int, out: ?*anyopaque) callconv(.c) c_int;
+
+pub const LVITEMW = extern struct {
+    mask: UINT = 0,
+    iItem: c_int = 0,
+    iSubItem: c_int = 0,
+    state: UINT = 0,
+    stateMask: UINT = 0,
+    pszText: ?[*:0]u16 = null,
+    cchTextMax: c_int = 0,
+    iImage: c_int = 0,
+    lParam: LPARAM = 0,
+    iIndent: c_int = 0,
+    iGroupId: c_int = 0,
+    cColumns: UINT = 0,
+    puColumns: ?*UINT = null,
+};
+
+pub const LVCOLUMNW = extern struct {
+    mask: UINT = 0,
+    fmt: c_int = 0,
+    cx: c_int = 0,
+    pszText: ?[*:0]u16 = null,
+    cchTextMax: c_int = 0,
+    iSubItem: c_int = 0,
+    iImage: c_int = 0,
+    iOrder: c_int = 0,
+};
+
+pub const NMLVDISPINFOW = extern struct {
+    hdr: NMHDR,
+    item: LVITEMW,
+};
 
 // ---- constants (generated: see the note at the top) ----------------------
 // >>> genconsts
@@ -2218,4 +2379,14 @@ pub const MB_DEFBUTTON1 = 0x00000000;
 pub const MB_DEFBUTTON2 = 0x00000100;
 pub const IDYES = 6;
 pub const IDNO = 7;
+pub const LVM_GETITEMW = (LVM_FIRST + 75);
+pub const LVM_INSERTITEMW = (LVM_FIRST + 77);
+pub const LVM_SETCOLUMNW = (LVM_FIRST + 96);
+pub const LVM_INSERTCOLUMNW = (LVM_FIRST + 97);
+pub const LVM_GETITEMTEXTW = (LVM_FIRST + 115);
+pub const LVM_SETITEMTEXTW = (LVM_FIRST + 116);
+pub const LVM_EDITLABELW = (LVM_FIRST + 118);
+pub const LVN_BEGINLABELEDITW = (0 - 175);
+pub const LVN_ENDLABELEDITW = (0 - 176);
+pub const TB_ADDBUTTONSW = (WM_USER + 68);
 // <<< genconsts

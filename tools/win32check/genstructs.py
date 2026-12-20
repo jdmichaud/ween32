@@ -55,16 +55,20 @@ SKIP = {
 WIDTH_DIFFERS = {
     "TVINSERTSTRUCTA.itemex": "it is a TVITEMEXA, whose tail is guarded",
     "NMLVDISPINFOA.item": "it is an LVITEMA, whose tail is guarded",
+    "NMLVDISPINFOW.item": "it is an LVITEMW, whose tail is guarded",
 }
 
 SIZE_DIFFERS = {
     "REBARBANDINFOA": "rcChevronLocation and uChevronState, NTDDI >= Vista",
     "LVITEMA": "piColFmt and iGroup, NTDDI >= Vista",
     "LVCOLUMNA": "cxMin, cxDefault and cxIdeal, NTDDI >= Vista",
+    "LVITEMW": "as LVITEMA",
+    "LVCOLUMNW": "as LVCOLUMNA",
     "LVHITTESTINFO": "iGroup, NTDDI >= Vista",
     "HDITEMA": "state, NTDDI >= Vista",
     "TVITEMEXA": "uStateEx, hwnd and iExpandedImage from IE6, iReserved later",
     "NMLVDISPINFOA": "it carries an LVITEMA, whose tail is guarded as above",
+    "NMLVDISPINFOW": "it carries an LVITEMW, guarded as above",
     "TVINSERTSTRUCTA": "its union carries a TVITEMEXA, guarded as above",
     "PROPSHEETPAGEA": "win32's plain name is its V3 struct; ween32 fills in "
                       "V1, which win32 versions by dwSize and sizes itself "
