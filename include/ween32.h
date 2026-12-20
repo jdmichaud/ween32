@@ -3265,6 +3265,106 @@ typedef struct tagOFNW {
 BOOL GetOpenFileNameW(OPENFILENAMEW *ofn);
 BOOL GetSaveFileNameW(OPENFILENAMEW *ofn);
 
+/* ---- Unicode windows -----------------------------------------------------
+ *
+ * The W forms of the window calls. A window is a Unicode one when its
+ * procedure is: registered with RegisterClassW, or put in place with
+ * SetWindowLongPtrW. Its text is kept in UTF-16 and it is handed the W form
+ * of every message that carries text; the other windows are handed the A
+ * form, in code page 1252. A message sent in one form to a window of the
+ * other is converted on the way in and on the way out, as Windows does, so
+ * a character code page 1252 has no byte for reaches an ANSI window as a
+ * question mark. Characters posted to a queue travel in UTF-16 there;
+ * GetMessageA and PeekMessageA give them back in code page 1252. */
+typedef struct tagWNDCLASSW {
+    UINT style;
+    WNDPROC lpfnWndProc;
+    int cbClsExtra;
+    int cbWndExtra;
+    HINSTANCE hInstance;
+    HICON hIcon;
+    HCURSOR hCursor;
+    HBRUSH hbrBackground;
+    LPCWSTR lpszMenuName;
+    LPCWSTR lpszClassName;
+} WNDCLASSW;
+
+typedef struct tagWNDCLASSEXW {
+    UINT cbSize;
+    UINT style;
+    WNDPROC lpfnWndProc;
+    int cbClsExtra;
+    int cbWndExtra;
+    HINSTANCE hInstance;
+    HICON hIcon;
+    HCURSOR hCursor;
+    HBRUSH hbrBackground;
+    LPCWSTR lpszMenuName;
+    LPCWSTR lpszClassName;
+    HICON hIconSm;
+} WNDCLASSEXW;
+
+typedef struct tagCREATESTRUCTW {
+    LPVOID lpCreateParams;
+    HINSTANCE hInstance;
+    HMENU hMenu;
+    HWND hwndParent;
+    int cy;
+    int cx;
+    int y;
+    int x;
+    LONG style;
+    LPCWSTR lpszName;
+    LPCWSTR lpszClass;
+    DWORD dwExStyle;
+} CREATESTRUCTW;
+
+#define WM_SETTINGCHANGE 0x001A
+#define WM_CHARTOITEM 0x002F
+#define WM_NCCREATE 0x0081
+#define WM_DEADCHAR 0x0103
+#define WM_SYSDEADCHAR 0x0107
+#define WM_MENUCHAR 0x0120
+#define LB_FINDSTRING 0x018F
+#define LB_SELECTSTRING 0x018C
+#define LB_DIR 0x018D
+#define LB_FINDSTRINGEXACT 0x01A2
+#define LBS_OWNERDRAWVARIABLE 0x0020L
+#define CB_DIR 0x0145
+#define CB_FINDSTRING 0x014C
+#define CB_SELECTSTRING 0x014D
+#define CBS_OWNERDRAWVARIABLE 0x0020L
+#define CBS_HASSTRINGS 0x0200L
+
+ATOM RegisterClassW(const WNDCLASSW *wc);
+ATOM RegisterClassExW(const WNDCLASSEXW *wc);
+HWND CreateWindowExW(DWORD ex_style, LPCWSTR class_name, LPCWSTR window_name,
+                     DWORD style, int x, int y, int w, int h,
+                     HWND parent, HMENU menu, HINSTANCE inst, LPVOID param);
+#define CreateWindowW(cls, name, style, x, y, w, h, parent, menu, inst, param) \
+    CreateWindowExW(0, cls, name, style, x, y, w, h, parent, menu, inst, param)
+BOOL IsWindowUnicode(HWND wnd);
+LRESULT DefWindowProcW(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+LRESULT CallWindowProcW(WNDPROC proc, HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+LRESULT SendMessageW(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+LRESULT SendDlgItemMessageW(HWND dlg, int id, UINT msg, WPARAM wp, LPARAM lp);
+BOOL PostMessageW(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+BOOL GetMessageW(LPMSG msg, HWND wnd, UINT min, UINT max);
+BOOL PeekMessageW(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove);
+LRESULT DispatchMessageW(const MSG *msg);
+LONG GetWindowLongW(HWND wnd, int index);
+LONG SetWindowLongW(HWND wnd, int index, LONG value);
+LONG_PTR GetWindowLongPtrW(HWND wnd, int index);
+LONG_PTR SetWindowLongPtrW(HWND wnd, int index, LONG_PTR value);
+BOOL SetWindowTextW(HWND wnd, LPCWSTR text);
+int GetWindowTextW(HWND wnd, LPWSTR out, int max);
+int GetWindowTextLengthW(HWND wnd);
+int GetClassNameW(HWND wnd, LPWSTR out, int max);
+UINT RegisterWindowMessageW(LPCWSTR name);
+BOOL SetDlgItemTextW(HWND dlg, int id, LPCWSTR text);
+UINT GetDlgItemTextW(HWND dlg, int id, LPWSTR out, int max);
+BOOL IsDialogMessageW(HWND dlg, LPMSG msg);
+
 HANDLE CreateFileA(LPCSTR name, DWORD access, DWORD share, void *security,
                    DWORD disposition, DWORD flags, HANDLE template_file);
 BOOL ReadFile(HANDLE file, void *buf, DWORD to_read, DWORD *read, void *ovl);
@@ -3428,6 +3528,7 @@ typedef struct ween_accel *HACCEL;
 HACCEL CreateAcceleratorTableA(LPACCEL entries, int count);
 BOOL DestroyAcceleratorTable(HACCEL table);
 int TranslateAcceleratorA(HWND wnd, HACCEL table, LPMSG msg);
+int TranslateAcceleratorW(HWND wnd, HACCEL table, LPMSG msg);
 
 /* ---- resources ----------------------------------------------------------
  *

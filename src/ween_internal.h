@@ -523,6 +523,7 @@ typedef struct ween_class {
     HBRUSH background;
     HICON icon;  /* drawn in the caption, at the left of the gradient */
     int in_use;
+    int unicode; /* registered with RegisterClassW: its windows speak UTF-16 */
 } ween_class;
 
 struct ween_wnd {
@@ -561,6 +562,12 @@ struct ween_wnd {
     int x, y, w, h; /* window rect; children: in parent CLIENT coordinates */
     char *text;    /* never NULL; grows to fit, see ween_wnd_set_text */
     int text_cap;  /* bytes allocated, including the terminator */
+    /* A Unicode window -- one whose procedure takes the W form of the
+     * messages (wide.c) -- keeps its text in UTF-16 here, and `text` holds
+     * the same in code page 1252 for the code that reads it as bytes. NULL
+     * on every other window. */
+    int unicode;
+    WCHAR *wtext;
     UINT_PTR id; /* (HMENU) child id */
     const ween_strike *font;
     int visible;
@@ -783,6 +790,34 @@ void ween_dc_set_font(struct ween_dc *dc, const ween_strike *font);
 /* SelectObject's bitmap case, which only a memory DC has (draw.c). */
 HGDIOBJ ween_select_bitmap(HDC dc, HGDIOBJ obj);
 int ween_wnd_set_text(struct ween_wnd *w, const char *text);
+/* ---- Unicode windows (wide.c) ---- */
+int ween_wnd_set_text_w(struct ween_wnd *w, const WCHAR *text);
+/* After the bytes were set: the UTF-16 of a Unicode window follows them. */
+int ween_wnd_sync_wide(struct ween_wnd *w);
+/* A window turning Unicode or back: its text follows, see ween_wnd.wtext. */
+void ween_wnd_set_unicode(struct ween_wnd *w, int unicode);
+int ween_wide_len(const WCHAR *s);
+WCHAR *ween_wide_dup(const char *text);  /* code page 1252 to UTF-16 */
+char *ween_narrow_dup(const WCHAR *text); /* and back, ? for the rest */
+WCHAR ween_wide_char(unsigned ch);   /* one character of code page 1252 */
+unsigned ween_narrow_char(unsigned ch); /* one code unit, ? when it has none */
+void ween_proc_mark_unicode(WNDPROC proc);
+int ween_proc_is_unicode(WNDPROC proc);
+/* A message in one form handed to a procedure that takes the other. */
+LRESULT ween_call_w_from_a(WNDPROC proc, HWND wnd, UINT msg, WPARAM wp,
+                           LPARAM lp);
+LRESULT ween_call_a_from_w(WNDPROC proc, HWND wnd, UINT msg, WPARAM wp,
+                           LPARAM lp);
+/* Whether the character a message carries changes with the form. */
+int ween_msg_has_char(UINT msg);
+void ween_class_set_unicode(ATOM atom);
+HWND ween_create_window(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
+                        LPCWSTR wide_name, LPCWSTR wide_class, DWORD style,
+                        int x, int y, int w, int h, HWND parent, HMENU menu,
+                        HINSTANCE inst, LPVOID param);
+BOOL ween_get_message(LPMSG msg, HWND wnd, UINT min, UINT max);
+BOOL ween_peek_message(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove);
+void ween_post_message(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
 int ween_wnd_reserve_text(struct ween_wnd *w, int len); /* room for len + NUL */
 
 /* The client origin of a window within its top-level surface. */

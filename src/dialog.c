@@ -676,11 +676,12 @@ INT_PTR ween_dialog_modal(HWND dlg, HWND owner, int reenable)
     if (!dlg)
         return -1;
     dlg->is_modal = 1;
-    while (!dlg->dlg_ended && GetMessageA(&msg, NULL, 0, 0)) {
-        if (IsDialogMessageA(dlg, &msg))
+    /* In the W form, which carries any character to any window (wide.c). */
+    while (!dlg->dlg_ended && GetMessageW(&msg, NULL, 0, 0)) {
+        if (IsDialogMessageW(dlg, &msg))
             continue;
         TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+        DispatchMessageW(&msg);
     }
     result = dlg->dlg_result;
     if (reenable && owner)
@@ -990,11 +991,12 @@ int MessageBoxA(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
         EnableWindow(owner, FALSE);
 
     MSG msg;
-    while (!box->dlg_ended && GetMessageA(&msg, NULL, 0, 0)) {
-        if (IsDialogMessageA(box, &msg))
+    /* In the W form, which carries any character to any window (wide.c). */
+    while (!box->dlg_ended && GetMessageW(&msg, NULL, 0, 0)) {
+        if (IsDialogMessageW(box, &msg))
             continue;
         TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+        DispatchMessageW(&msg);
     }
 
     int result = (int)box->dlg_result;

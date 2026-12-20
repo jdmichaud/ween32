@@ -305,7 +305,14 @@ int ween_wnd_set_text(struct ween_wnd *w, const char *text)
     if (!ween_wnd_reserve_text(w, len))
         return 0;
     memcpy(w->text, text, (size_t)len + 1);
-    return 1;
+    return ween_wnd_sync_wide(w);
+}
+
+/* The class RegisterClassW made: its windows are Unicode ones (wide.c). */
+void ween_class_set_unicode(ATOM atom)
+{
+    if (atom >= 1 && atom <= g_nclasses)
+        g_classes[atom - 1]->unicode = 1;
 }
 
 ATOM RegisterClassA(const WNDCLASSA *wc)
@@ -855,6 +862,19 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
                      DWORD style, int x, int y, int w, int h,
                      HWND parent, HMENU menu, HINSTANCE inst, LPVOID param)
 {
+    return ween_create_window(ex_style, class_name, window_name, NULL, NULL,
+                              style, x, y, w, h, parent, menu, inst, param);
+}
+
+/* Both forms of CreateWindowEx. The names come in code page 1252 and, from
+ * CreateWindowExW, also as they were given: a Unicode window keeps its name
+ * in UTF-16, and WM_CREATE is sent in the form of the caller, as Windows
+ * sends it. */
+HWND ween_create_window(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
+                        LPCWSTR wide_name, LPCWSTR wide_class, DWORD style,
+                        int x, int y, int w, int h, HWND parent, HMENU menu,
+                        HINSTANCE inst, LPVOID param)
+{
     (void)inst;
     ensure_builtins();
     const ween_class *cls = find_class(class_name ? class_name : "");
@@ -867,6 +887,7 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
     wnd->cls = cls;
     wnd->icon = cls->icon;
     wnd->proc = cls->proc;
+    wnd->unicode = cls->unicode;
     wnd->style = style;
     wnd->ex_style = ex_style;
     wnd->scroll_max = 100;
@@ -908,7 +929,10 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
     wnd->menu_hot = -1;
     wnd->font = ween_gui_font();
     wnd->visible = (style & WS_VISIBLE) != 0;
-    if (!ween_wnd_set_text(wnd, window_name)) {
+    if (!(wide_name ? ween_wnd_set_text_w(wnd, wide_name)
+                    : ween_wnd_set_text(wnd, window_name))) {
+        free(wnd->text);
+        free(wnd->wtext);
         free(wnd);
         return NULL;
     }
@@ -1022,7 +1046,15 @@ HWND CreateWindowExA(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
     cs.style = (LONG)style;
     cs.lpszName = window_name;
     cs.lpszClass = class_name;
-    SendMessageA(wnd, WM_CREATE, 0, (LPARAM)&cs);
+    if (wide_name) {
+        CREATESTRUCTW csw;
+        memcpy(&csw, &cs, sizeof csw);
+        csw.lpszName = wide_name;
+        csw.lpszClass = wide_class;
+        SendMessageW(wnd, WM_CREATE, 0, (LPARAM)&csw);
+    } else {
+        SendMessageA(wnd, WM_CREATE, 0, (LPARAM)&cs);
+    }
 
     /* win32 sends WM_SIZE as part of creating a window, and an app that lays
      * its children out there — which is the usual way — sees nothing at all
@@ -1163,6 +1195,7 @@ static void reap_windows(void)
         struct ween_wnd *w = g_dead;
         g_dead = w->next_top;
         free(w->text);
+        free(w->wtext);
         free(w);
     }
 }
@@ -1932,6 +1965,10 @@ LONG_PTR SetWindowLongPtrA(HWND wnd, int index, LONG_PTR value)
     if (index == GWL_WNDPROC) {
         WNDPROC was = wnd->proc;
         wnd->proc = (WNDPROC)value;
+        /* A procedure handed back by GetWindowLongPtr and put in place again
+         * keeps the form it has: Windows hands back a thunk that remembers
+         * it, this hands back the procedure and looks it up (wide.c). */
+        ween_wnd_set_unicode(wnd, ween_proc_is_unicode((WNDPROC)value));
         return (LONG_PTR)was;
     }
     if (index == GWL_USERDATA) {
@@ -1956,7 +1993,11 @@ LONG_PTR SetWindowLongPtrA(HWND wnd, int index, LONG_PTR value)
 /* Hand a message to a procedure that was subclassed away. */
 LRESULT CallWindowProcA(WNDPROC proc, HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
-    return proc ? proc(wnd, msg, wp, lp) : DefWindowProcA(wnd, msg, wp, lp);
+    if (!proc)
+        return DefWindowProcA(wnd, msg, wp, lp);
+    if (ween_proc_is_unicode(proc))
+        return ween_call_w_from_a(proc, wnd, msg, wp, lp);
+    return proc(wnd, msg, wp, lp);
 }
 
 LONG GetWindowLongA(HWND wnd, int index)
@@ -2808,10 +2849,18 @@ static void post_msg(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     g_qtail = next;
 }
 
+void ween_post_message(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    post_msg(wnd, msg, wp, lp);
+}
+
+/* The queue holds characters in UTF-16 (wide.c). */
 BOOL PostMessageA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!wnd)
         return FALSE;
+    if (ween_msg_has_char(msg))
+        wp = ween_wide_char((unsigned)wp & 0xff);
     post_msg(wnd, msg, wp, lp);
     return TRUE;
 }
@@ -2852,6 +2901,8 @@ LRESULT SendMessageA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!wnd || !wnd->proc)
         return 0;
+    if (wnd->unicode)
+        return ween_call_w_from_a(wnd->proc, wnd, msg, wp, lp);
     return wnd->proc(wnd, msg, wp, lp);
 }
 
@@ -4066,7 +4117,31 @@ static int take_replay(void)
     return 1;
 }
 
+/* A character comes out of the queue in UTF-16, and out of the A forms in
+ * code page 1252. */
+static void narrow_msg(LPMSG msg)
+{
+    if (msg && ween_msg_has_char(msg->message))
+        msg->wParam = ween_narrow_char((unsigned)msg->wParam & 0xffff);
+}
+
 BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
+{
+    BOOL r = ween_get_message(msg, wnd, min, max);
+    if (r > 0)
+        narrow_msg(msg);
+    return r;
+}
+
+BOOL PeekMessageA(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove)
+{
+    BOOL r = ween_peek_message(msg, wnd, min, max, remove);
+    if (r)
+        narrow_msg(msg);
+    return r;
+}
+
+BOOL ween_get_message(LPMSG msg, HWND wnd, UINT min, UINT max)
 {
     (void)wnd;
     (void)min;
@@ -4187,7 +4262,7 @@ static int queue_take(MSG *msg, HWND wnd, UINT min, UINT max, int remove)
  * for GetMessage: each call takes in the next of them until something is
  * there to return. The end of the script is an empty queue here and not a
  * quit, which only GetMessage concludes from it. */
-BOOL PeekMessageA(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove)
+BOOL ween_peek_message(LPMSG msg, HWND wnd, UINT min, UINT max, UINT remove)
 {
     int take = (remove & PM_REMOVE) != 0;
     if (!msg)
@@ -4557,9 +4632,13 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
              * the same either way, a tool window's sixteen does not, and the
              * machine's sits low. */
             int ty = frame + (cap - (f->ascent - f->descent) + 1) / 2 - 1;
-            ween_strike_draw(f, s, title_x, ty, wnd->text,
-                             (int)strlen(wnd->text),
-                             active ? WEEN_CAP_TEXT : WEEN_CAP_INACT_TEXT);
+            ween_color c = active ? WEEN_CAP_TEXT : WEEN_CAP_INACT_TEXT;
+            if (wnd->wtext)
+                ween_strike_draw_w(f, s, title_x, ty, wnd->wtext,
+                                   ween_wide_len(wnd->wtext), c);
+            else
+                ween_strike_draw(f, s, title_x, ty, wnd->text,
+                                 (int)strlen(wnd->text), c);
         }
         if (wnd->style & WS_SYSMENU) {
             struct ween_dc dc;

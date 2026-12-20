@@ -1,7 +1,8 @@
 /* Text in UTF-16: the W functions draw and measure it, the A functions read
  * their bytes in code page 1252 and come to the same pixels, and the
- * conversions of KERNEL32 agree with both. Windows, menus, dialogs and the
- * registry do not have W forms yet (docs of Exzel, phase 0, item 7). */
+ * conversions of KERNEL32 agree with both. Windows and their messages are
+ * in wide_test.c; menus, dialogs and the registry do not have W forms yet
+ * (docs of Exzel, phase 0, item 7). */
 
 #define _POSIX_C_SOURCE 200112L
 
