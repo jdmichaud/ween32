@@ -835,3 +835,93 @@ int TranslateAcceleratorW(HWND wnd, HACCEL table, LPMSG msg)
 {
     return TranslateAcceleratorA(wnd, table, msg);
 }
+
+/* ---- resources -------------------------------------------------------------
+ *
+ * A resource name is a number in a pointer, which is the same in both
+ * forms, or the name the script gave it, which a script writes in ASCII.
+ * The W calls convert a name and call the A ones; LoadImageW with
+ * LR_LOADFROMFILE takes a path, and a path goes to the disk in UTF-8, as
+ * the file boxes hand paths over (comdlg.c). */
+static char *resource_name(LPCWSTR name, int path)
+{
+    int n;
+    char *out;
+    if (!name || is_number(name))
+        return NULL;
+    if (!path)
+        return ween_narrow_dup(name);
+    n = WideCharToMultiByte(CP_UTF8, 0, name, -1, NULL, 0, NULL, NULL);
+    out = n > 0 ? malloc((size_t)n) : NULL;
+    if (out)
+        WideCharToMultiByte(CP_UTF8, 0, name, -1, out, n, NULL, NULL);
+    return out;
+}
+
+/* The name in the form the A call takes, or 0 when it could not be made. */
+#define RESOURCE_W(name, path)                                                 \
+    char *a_ = resource_name(name, path);                                      \
+    LPCSTR n_ = a_ ? a_ : (LPCSTR)(name);                                      \
+    if ((name) && !is_number(name) && !a_)                                     \
+        return 0;
+
+HCURSOR LoadCursorW(HINSTANCE inst, LPCWSTR name)
+{
+    HCURSOR r;
+    RESOURCE_W(name, 0)
+    r = LoadCursorA(inst, n_);
+    free(a_);
+    return r;
+}
+
+HICON LoadIconW(HINSTANCE inst, LPCWSTR name)
+{
+    HICON r;
+    RESOURCE_W(name, 0)
+    r = LoadIconA(inst, n_);
+    free(a_);
+    return r;
+}
+
+HBITMAP LoadBitmapW(HINSTANCE inst, LPCWSTR name)
+{
+    HBITMAP r;
+    RESOURCE_W(name, 0)
+    r = LoadBitmapA(inst, n_);
+    free(a_);
+    return r;
+}
+
+HMENU LoadMenuW(HINSTANCE inst, LPCWSTR name)
+{
+    HMENU r;
+    RESOURCE_W(name, 0)
+    r = LoadMenuA(inst, n_);
+    free(a_);
+    return r;
+}
+
+HACCEL LoadAcceleratorsW(HINSTANCE inst, LPCWSTR name)
+{
+    HACCEL r;
+    RESOURCE_W(name, 0)
+    r = LoadAcceleratorsA(inst, n_);
+    free(a_);
+    return r;
+}
+
+HANDLE LoadImageW(HINSTANCE inst, LPCWSTR name, UINT type, int cx, int cy,
+                  UINT flags)
+{
+    HANDLE r;
+    RESOURCE_W(name, (flags & LR_LOADFROMFILE) != 0)
+    r = LoadImageA(inst, n_, type, cx, cy, flags);
+    free(a_);
+    return r;
+}
+
+/* A menu template is UTF-16 in both forms. */
+HMENU LoadMenuIndirectW(const void *tmpl)
+{
+    return LoadMenuIndirectA(tmpl);
+}

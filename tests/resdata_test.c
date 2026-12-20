@@ -243,6 +243,16 @@ int main(void)
               "a bitmap not in the script gives NULL");
         CHECK(LoadBitmapA(inst, "NAMEDRAW") == NULL,
               "a name of another type is not a bitmap");
+        {
+            static const WCHAR name_w[] = { 'N', 'a', 'm', 'e', 'd', 'B',
+                                            'm', 'p', 0 };
+            HBITMAP by_name = LoadBitmapW(inst, name_w);
+            HBITMAP by_number = LoadBitmapW(inst, MAKEINTRESOURCEW(5));
+            CHECK(by_name && by_number,
+                  "LoadBitmapW finds a bitmap by its name and by its number");
+            DeleteObject(by_name);
+            DeleteObject(by_number);
+        }
         DeleteObject(named);
         DeleteObject(numbered);
         DeleteObject(lower);

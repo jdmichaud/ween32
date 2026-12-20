@@ -392,6 +392,10 @@ int main(void)
               wbuf[0] == 0x20AC && wbuf[1] == ' ',
           "EM_GETLINE in UTF-16 copies the line");
 
+    CHECK(LoadCursorW(NULL, MAKEINTRESOURCEW(32512)) ==
+              LoadCursorA(NULL, MAKEINTRESOURCEA(32512)),
+          "LoadCursorW gives the stock arrow LoadCursorA gives");
+
     DestroyWindow(wide);
     DestroyWindow(ansi);
 

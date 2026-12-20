@@ -3572,6 +3572,15 @@ HMENU LoadMenuA(HINSTANCE inst, LPCSTR name);
 HMENU LoadMenuIndirectA(const void *tmpl);
 HACCEL LoadAcceleratorsA(HINSTANCE inst, LPCSTR name);
 HICON LoadIconA(HINSTANCE inst, LPCSTR name);
+/* The W forms take a name in UTF-16 (wide.c). */
+HMENU LoadMenuW(HINSTANCE inst, LPCWSTR name);
+HMENU LoadMenuIndirectW(const void *tmpl);
+HACCEL LoadAcceleratorsW(HINSTANCE inst, LPCWSTR name);
+HICON LoadIconW(HINSTANCE inst, LPCWSTR name);
+HCURSOR LoadCursorW(HINSTANCE inst, LPCWSTR name);
+HBITMAP LoadBitmapW(HINSTANCE inst, LPCWSTR name);
+HANDLE LoadImageW(HINSTANCE inst, LPCWSTR name, UINT type, int cx, int cy,
+                  UINT flags);
 
 /* Any resource at all, of a type the program makes up (`GRIDDATA`, compared
  * without regard to case, or "#300" for the number) or RT_RCDATA: found,
