@@ -3365,6 +3365,34 @@ BOOL SetDlgItemTextW(HWND dlg, int id, LPCWSTR text);
 UINT GetDlgItemTextW(HWND dlg, int id, LPWSTR out, int max);
 BOOL IsDialogMessageW(HWND dlg, LPMSG msg);
 
+/* Menus keep their text in UTF-16; the A calls convert. */
+BOOL AppendMenuW(HMENU menu, UINT flags, UINT_PTR id, LPCWSTR text);
+BOOL InsertMenuW(HMENU menu, UINT before, UINT flags, UINT_PTR id,
+                 LPCWSTR text);
+BOOL ModifyMenuW(HMENU menu, UINT item, UINT flags, UINT_PTR id, LPCWSTR text);
+int GetMenuStringW(HMENU menu, UINT item, LPWSTR out, int max, UINT flags);
+
+/* Dialogs: the template is UTF-16 in both forms; a W dialog's frame keeps
+ * its title in UTF-16 and its procedure takes the W form of the messages. */
+LRESULT DefDlgProcW(HWND dlg, UINT msg, WPARAM wp, LPARAM lp);
+HWND CreateDialogIndirectParamW(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
+                                HWND parent, DLGPROC proc, LPARAM init_param);
+INT_PTR DialogBoxIndirectParamW(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
+                                HWND owner, DLGPROC proc, LPARAM param);
+HWND CreateDialogParamW(HINSTANCE inst, LPCWSTR name, HWND owner,
+                        DLGPROC proc, LPARAM param);
+INT_PTR DialogBoxParamW(HINSTANCE inst, LPCWSTR name, HWND owner,
+                        DLGPROC proc, LPARAM param);
+#define CreateDialogW(inst, name, owner, proc)                                 \
+    CreateDialogParamW(inst, name, owner, proc, 0)
+#define DialogBoxW(inst, name, owner, proc)                                    \
+    DialogBoxParamW(inst, name, owner, proc, 0)
+#define CreateDialogIndirectW(inst, tmpl, parent, proc)                        \
+    CreateDialogIndirectParamW(inst, tmpl, parent, proc, 0)
+#define DialogBoxIndirectW(inst, tmpl, owner, proc)                            \
+    DialogBoxIndirectParamW(inst, tmpl, owner, proc, 0)
+int MessageBoxW(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type);
+
 HANDLE CreateFileA(LPCSTR name, DWORD access, DWORD share, void *security,
                    DWORD disposition, DWORD flags, HANDLE template_file);
 BOOL ReadFile(HANDLE file, void *buf, DWORD to_read, DWORD *read, void *ovl);

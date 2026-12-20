@@ -99,16 +99,101 @@ static LRESULT CALLBACK ansi_subclass(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     return CallWindowProcA(g_old, wnd, msg, wp, lp);
 }
 
-/* The caption, as the frame painted it. */
-static unsigned long caption_sum(HWND wnd)
+/* ---- a dialog template in memory ---- */
+
+static WORD g_tmpl[256];
+static int g_at;
+
+static void put(WORD w) { g_tmpl[g_at++] = w; }
+static void put_d(DWORD d)
+{
+    put((WORD)(d & 0xffff));
+    put((WORD)(d >> 16));
+}
+static void put_s(const WCHAR *t)
+{
+    while (*t)
+        put(*t++);
+    put(0);
+}
+
+/* A box titled "€ Ω" holding an edit with "€x" in it, id 10, and a control
+ * of the Unicode class with "Ω", id 11. */
+static const DLGTEMPLATE *make_template(void)
+{
+    static const WCHAR edit_text[] = { 0x20AC, 'x', 0 };
+    static const WCHAR omega[] = { 0x03A9, 0 };
+    g_at = 0;
+    put_d(WS_POPUP | WS_CAPTION);
+    put_d(0);
+    put(2);
+    put(0), put(0), put(100), put(60);
+    put(0); /* no menu */
+    put(0); /* the dialog class */
+    put_s(title);
+    if (g_at & 1)
+        put(0);
+    put_d(WS_CHILD | WS_VISIBLE);
+    put_d(0);
+    put(4), put(4), put(60), put(12);
+    put(10);
+    put(0xFFFF), put(0x0081); /* EDIT */
+    put_s(edit_text);
+    put(0);
+    if (g_at & 1)
+        put(0);
+    put_d(WS_CHILD | WS_VISIBLE);
+    put_d(0);
+    put(4), put(20), put(60), put(12);
+    put(11);
+    put_s(wide_class);
+    put_s(omega);
+    put(0);
+    return (const DLGTEMPLATE *)g_tmpl;
+}
+
+static UINT g_init_msg;
+static int g_init_unicode_text;
+
+static INT_PTR CALLBACK wide_dlgproc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)wp;
+    (void)lp;
+    if (msg == WM_INITDIALOG) {
+        WCHAR t[8];
+        g_init_msg = msg;
+        /* asked in the W form, as a Unicode dialog procedure would */
+        g_init_unicode_text =
+            GetWindowTextW(dlg, t, 8) == 3 && t[2] == 0x03A9;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static INT_PTR CALLBACK ansi_dlgproc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)dlg;
+    (void)wp;
+    (void)lp;
+    return msg == WM_INITDIALOG;
+}
+
+/* Rows of the frame, as it painted them: the caption is rows 4 to 19, the
+ * menu bar the nineteen under it. */
+static unsigned long rows_sum(HWND wnd, int top, int bottom)
 {
     unsigned long sum = 0;
     ween_flush_paint();
-    for (int y = 4; y < 20; y++)
+    for (int y = top; y < bottom; y++)
         for (int x = 4; x < 120; x++)
             sum = sum * 31 +
                   (wnd->surface.px[(size_t)y * wnd->surface.w + x] & 0xffffff);
     return sum;
+}
+
+static unsigned long caption_sum(HWND wnd)
+{
+    return rows_sum(wnd, 4, 20);
 }
 
 int main(void)
@@ -217,6 +302,67 @@ int main(void)
         with_mark = caption_sum(wide);
         CHECK(with_omega != with_mark,
               "the caption of a Unicode window draws the omega, not a ?");
+    }
+
+    /* ---- menus ---- */
+    {
+        HMENU bar = CreateMenu(), sub = CreatePopupMenu();
+        static const WCHAR sub_text[] = { '&', 0x03A9, 0 };
+        unsigned long with_omega, with_mark;
+        CHECK(AppendMenuW(sub, MF_STRING, 7, title) &&
+                  AppendMenuA(sub, MF_STRING, 8, "\x80" "5"),
+              "AppendMenuW and AppendMenuA add items");
+        CHECK(GetMenuStringW(sub, 7, wbuf, 32, MF_BYCOMMAND) == 3 &&
+                  wide_eq(wbuf, title),
+              "GetMenuStringW reads an item back unchanged");
+        CHECK(GetMenuStringA(sub, 7, abuf, 32, MF_BYCOMMAND) == 3 &&
+                  !strcmp(abuf, "\x80 ?"),
+              "GetMenuStringA reads it in code page 1252");
+        CHECK(GetMenuStringW(sub, 1, wbuf, 32, MF_BYPOSITION) == 2 &&
+                  wbuf[0] == 0x20AC,
+              "an item added in code page 1252 reads back in UTF-16");
+        CHECK(ModifyMenuW(sub, 8, MF_BYCOMMAND | MF_STRING, 8, sub_text) &&
+                  GetMenuStringW(sub, 8, wbuf, 32, MF_BYCOMMAND) == 2 &&
+                  wbuf[1] == 0x03A9,
+              "ModifyMenuW changes an item's text");
+        AppendMenuW(bar, MF_POPUP, (UINT_PTR)sub, sub_text);
+        SetMenu(wide, bar);
+        ween_damage_all(wide);
+        with_omega = rows_sum(wide, 23, 42);
+        ModifyMenuA(bar, 0, MF_BYPOSITION | MF_STRING, 0, "&?");
+        ween_damage_all(wide);
+        with_mark = rows_sum(wide, 23, 42);
+        CHECK(with_omega != with_mark,
+              "the menu bar draws the omega, not a ?");
+    }
+
+    /* ---- dialogs ---- */
+    {
+        HWND dlg = CreateDialogIndirectParamW(inst, make_template(), NULL,
+                                              wide_dlgproc, 0);
+        HWND custom;
+        CHECK(dlg && IsWindowUnicode(dlg), "CreateDialogIndirectParamW makes a Unicode dialog");
+        CHECK(g_init_msg == WM_INITDIALOG && g_init_unicode_text,
+              "its procedure is handed WM_INITDIALOG and reads the title in UTF-16");
+        CHECK(GetWindowTextW(dlg, wbuf, 32) == 3 && wide_eq(wbuf, title),
+              "the frame keeps the title of the template, omega and all");
+        CHECK(GetDlgItemTextW(dlg, 10, wbuf, 32) == 2 && wbuf[0] == 0x20AC,
+              "an edit of the template has the euro sign");
+        custom = GetDlgItem(dlg, 11);
+        CHECK(custom && IsWindowUnicode(custom) &&
+                  GetWindowTextW(custom, wbuf, 32) == 1 && wbuf[0] == 0x03A9,
+              "a control of a Unicode class keeps the omega of the template");
+        DestroyWindow(dlg);
+
+        dlg = CreateDialogIndirectParamA(inst, make_template(), NULL,
+                                         ansi_dlgproc, 0);
+        CHECK(dlg && !IsWindowUnicode(dlg), "CreateDialogIndirectParamA makes an ANSI one");
+        CHECK(GetWindowTextA(dlg, abuf, 32) == 3 && !strcmp(abuf, "\x80 ?"),
+              "whose title reads the euro sign as 0x80 (it was 0xAC) and the omega as ?");
+        CHECK(GetDlgItemTextA(dlg, 10, abuf, 32) == 2 &&
+                  (unsigned char)abuf[0] == 0x80,
+              "and so does its edit");
+        DestroyWindow(dlg);
     }
 
     /* ---- the controls, which are ANSI ---- */

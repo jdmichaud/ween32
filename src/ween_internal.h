@@ -424,7 +424,8 @@ extern int ween_ui_focus_kept;
 
 
 typedef struct ween_menuitem {
-    char *text;   /* NULL for a separator; "label\taccelerator" otherwise */
+    WCHAR *text;  /* NULL for a separator; "label\taccelerator" otherwise,
+                   * in UTF-16 */
     UINT id;
     UINT flags;   /* MF_* */
     HMENU popup;  /* the submenu, for MF_POPUP */
@@ -595,6 +596,7 @@ struct ween_wnd {
 
     /* dialog frame (created by CreateDialogIndirect) */
     DLGPROC dlgproc;
+    int dlg_unicode; /* dlgproc takes the W form (CreateDialogW, DialogBoxW) */
     int is_dialog;
     int msgbox_icon; /* WEEN_MB_ICON_*, for a message box that has one */
     int is_modal;          /* DialogBox is running a loop over it */

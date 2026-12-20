@@ -105,7 +105,38 @@ BOOL DestroyMenu(HMENU menu)
     return TRUE;
 }
 
+/* The text of an item, kept in UTF-16: the W calls are the implementation
+ * and the A calls convert. */
+static WCHAR *item_text_w(const WCHAR *text)
+{
+    int n = ween_wide_len(text);
+    WCHAR *copy = malloc(((size_t)n + 1) * sizeof *copy);
+    if (copy)
+        memcpy(copy, text, ((size_t)n + 1) * sizeof *copy);
+    return copy;
+}
+
+/* What the A calls are given, in code page 1252; NULL stays NULL. */
+static WCHAR *wide_or_null(LPCSTR text, int *failed)
+{
+    WCHAR *w = text ? ween_wide_dup(text) : NULL;
+    *failed = text && !w;
+    return w;
+}
+
 BOOL AppendMenuA(HMENU menu, UINT flags, UINT_PTR id, LPCSTR text)
+{
+    int failed;
+    WCHAR *w = (flags & MF_SEPARATOR) ? NULL : wide_or_null(text, &failed);
+    BOOL ok;
+    if (!(flags & MF_SEPARATOR) && failed)
+        return FALSE;
+    ok = AppendMenuW(menu, flags, id, w);
+    free(w);
+    return ok;
+}
+
+BOOL AppendMenuW(HMENU menu, UINT flags, UINT_PTR id, LPCWSTR text)
 {
     if (!menu)
         return FALSE;
@@ -127,11 +158,9 @@ BOOL AppendMenuA(HMENU menu, UINT flags, UINT_PTR id, LPCSTR text)
         it->id = (UINT)id;
     }
     if (text && !(flags & MF_SEPARATOR)) {
-        size_t n = strlen(text) + 1;
-        it->text = malloc(n);
+        it->text = item_text_w(text);
         if (!it->text)
             return FALSE;
-        memcpy(it->text, text, n);
     }
     menu->count++;
     return TRUE;
@@ -168,6 +197,19 @@ static BOOL menu_grow(HMENU menu)
  * files a program was last asked to open, say -- is kept in a menu. */
 BOOL InsertMenuA(HMENU menu, UINT before, UINT flags, UINT_PTR id, LPCSTR text)
 {
+    int failed;
+    WCHAR *w = (flags & MF_SEPARATOR) ? NULL : wide_or_null(text, &failed);
+    BOOL ok;
+    if (!(flags & MF_SEPARATOR) && failed)
+        return FALSE;
+    ok = InsertMenuW(menu, before, flags, id, w);
+    free(w);
+    return ok;
+}
+
+BOOL InsertMenuW(HMENU menu, UINT before, UINT flags, UINT_PTR id,
+                 LPCWSTR text)
+{
     int at;
     ween_menuitem *it;
     if (!menu || !menu_grow(menu))
@@ -185,13 +227,11 @@ BOOL InsertMenuA(HMENU menu, UINT before, UINT flags, UINT_PTR id, LPCSTR text)
     else
         it->id = (UINT)id;
     if (text && !(flags & MF_SEPARATOR)) {
-        size_t n = strlen(text) + 1;
-        it->text = malloc(n);
+        it->text = item_text_w(text);
         if (!it->text) {
             menu->count++; /* the hole is filled either way */
             return FALSE;
         }
-        memcpy(it->text, text, n);
     }
     menu->count++;
     return TRUE;
@@ -255,32 +295,44 @@ static ween_menuitem *menu_by_command(HMENU menu, UINT id)
     return NULL;
 }
 
-int GetMenuStringA(HMENU menu, UINT item, LPSTR out, int max, UINT flags)
+/* By command, through the submenus, or by position in this one. */
+static ween_menuitem *string_item(HMENU menu, UINT item, UINT flags)
 {
-    ween_menuitem *it;
+    ween_menuitem *it = (flags & MF_BYPOSITION)
+                            ? ween_menu_item(menu, (int)item)
+                            : menu_by_command(menu, item);
+    return it && it->text ? it : NULL;
+}
+
+int GetMenuStringW(HMENU menu, UINT item, LPWSTR out, int max, UINT flags)
+{
+    ween_menuitem *it = string_item(menu, item, flags);
     int n;
-    if (!(flags & MF_BYPOSITION)) {
-        it = menu_by_command(menu, item);
-        if (!it || !it->text)
-            return 0;
-        n = (int)strlen(it->text);
-        if (!out || max <= 0)
-            return n;
-        if (n > max - 1)
-            n = max - 1;
-        memcpy(out, it->text, (size_t)n);
-        out[n] = 0;
-        return n;
-    }
-    it = ween_menu_item(menu, (int)item);
-    if (!it || !it->text)
+    if (!it)
         return 0;
-    n = (int)strlen(it->text);
+    n = ween_wide_len(it->text);
     if (!out || max <= 0)
         return n; /* win32 answers the length when asked for no buffer */
     if (n > max - 1)
         n = max - 1;
-    memcpy(out, it->text, (size_t)n);
+    memcpy(out, it->text, (size_t)n * sizeof *out);
+    out[n] = 0;
+    return n;
+}
+
+int GetMenuStringA(HMENU menu, UINT item, LPSTR out, int max, UINT flags)
+{
+    ween_menuitem *it = string_item(menu, item, flags);
+    int n;
+    if (!it)
+        return 0;
+    n = ween_wide_len(it->text);
+    if (!out || max <= 0)
+        return n;
+    if (n > max - 1)
+        n = max - 1;
+    for (int i = 0; i < n; i++)
+        out[i] = (char)ween_narrow_char(it->text[i]);
     out[n] = 0;
     return n;
 }
@@ -377,6 +429,19 @@ BOOL EnableMenuItem(HMENU menu, UINT id, UINT enable)
  * — "Undo Delete" — comes to say so. */
 BOOL ModifyMenuA(HMENU menu, UINT item, UINT flags, UINT_PTR id, LPCSTR text)
 {
+    int failed;
+    WCHAR *w = (flags & (MF_SEPARATOR | MF_POPUP)) ? NULL
+                                                    : wide_or_null(text, &failed);
+    BOOL ok;
+    if (!(flags & (MF_SEPARATOR | MF_POPUP)) && failed)
+        return FALSE;
+    ok = ModifyMenuW(menu, item, flags, id, w);
+    free(w);
+    return ok;
+}
+
+BOOL ModifyMenuW(HMENU menu, UINT item, UINT flags, UINT_PTR id, LPCWSTR text)
+{
     ween_menuitem *it;
     if (flags & MF_BYPOSITION) {
         if (!menu || (int)item >= menu->count)
@@ -390,14 +455,9 @@ BOOL ModifyMenuA(HMENU menu, UINT item, UINT flags, UINT_PTR id, LPCSTR text)
     /* MF_STRING is zero, so what says the item carries text is that text was
      * given and the flags do not say it is something else. */
     if (text && !(flags & (MF_SEPARATOR | MF_POPUP))) {
-        char *copy = NULL;
-        if (text) {
-            size_t n = strlen(text) + 1;
-            copy = malloc(n);
-            if (!copy)
-                return FALSE;
-            memcpy(copy, text, n);
-        }
+        WCHAR *copy = item_text_w(text);
+        if (!copy)
+            return FALSE;
         free(it->text);
         it->text = copy;
         it->w = 0; /* it will be measured again */
@@ -410,10 +470,15 @@ BOOL ModifyMenuA(HMENU menu, UINT item, UINT flags, UINT_PTR id, LPCSTR text)
 
 /* An item's text is "label\taccelerator": the tab splits the two, and the
  * accelerator is right-aligned in the popup. */
-static const char *accel_of(const char *text, int *label_len)
+static const WCHAR *accel_of(const WCHAR *text, int *label_len)
 {
-    const char *tab = text ? strchr(text, '\t') : NULL;
-    *label_len = tab ? (int)(tab - text) : (text ? (int)strlen(text) : 0);
+    const WCHAR *tab = NULL;
+    for (const WCHAR *p = text; p && *p; p++)
+        if (*p == '\t') {
+            tab = p;
+            break;
+        }
+    *label_len = tab ? (int)(tab - text) : ween_wide_len(text);
     return tab ? tab + 1 : NULL;
 }
 
@@ -428,13 +493,13 @@ static const char *accel_of(const char *text, int *label_len)
  * labels of very different lengths, where the reported width gives thirteen,
  * fifteen, thirteen, fifteen, fourteen. A constant that is only constant under
  * one of two measures is telling you which measure it was built from. */
-static int text_drawn(const ween_strike *f, const char *s, int len)
+static int text_drawn(const ween_strike *f, const WCHAR *s, int len)
 {
-    return (!f || !s || len <= 0) ? 0 : ween_strike_text_width(f, s, len);
+    return (!f || !s || len <= 0) ? 0 : ween_strike_text_width_w(f, s, len);
 }
 
 /* Mnemonic markers are not drawn, so they are not measured either. */
-static int strip_mnemonic(const char *text, int len, char *buf, int cap)
+static int strip_mnemonic(const WCHAR *text, int len, WCHAR *buf, int cap)
 {
     int n = 0;
     for (int i = 0; i < len && n < cap - 1; i++) {
@@ -448,10 +513,10 @@ static int strip_mnemonic(const char *text, int len, char *buf, int cap)
     return n;
 }
 
-static int label_drawn(const ween_strike *f, const char *text, int len)
+static int label_drawn(const ween_strike *f, const WCHAR *text, int len)
 {
-    char buf[256];
-    int n = strip_mnemonic(text, len, buf, (int)sizeof(buf));
+    WCHAR buf[256];
+    int n = strip_mnemonic(text, len, buf, (int)(sizeof buf / sizeof *buf));
     return text_drawn(f, buf, n);
 }
 
@@ -515,12 +580,12 @@ void ween_menu_popup_size(HMENU menu, const ween_strike *f, int *w, int *h)
     for (int i = 0; i < menu->count; i++) {
         ween_menuitem *it = &menu->item[i];
         int len;
-        const char *acc = accel_of(it->text, &len);
+        const WCHAR *acc = accel_of(it->text, &len);
         int lw = label_drawn(f, it->text, len);
         if (lw > label)
             label = lw;
         if (acc) {
-            int aw = text_drawn(f, acc, (int)strlen(acc));
+            int aw = text_drawn(f, acc, ween_wide_len(acc));
             if (aw > accel)
                 accel = aw;
         }
@@ -573,15 +638,15 @@ int ween_menu_mnemonic(HMENU menu, unsigned ch)
     if (ch >= 'A' && ch <= 'Z')
         ch += 32;
     for (int i = 0; menu && i < menu->count; i++) {
-        const char *t = menu->item[i].text;
-        for (const char *p = t; p && *p; p++) {
+        const WCHAR *t = menu->item[i].text;
+        for (const WCHAR *p = t; p && *p; p++) {
             if (*p != '&')
                 continue;
             if (p[1] == '&') {
                 p++;
                 continue;
             }
-            unsigned c = (unsigned char)p[1];
+            unsigned c = p[1];
             if (c >= 'A' && c <= 'Z')
                 c += 32;
             if (c == ch)
@@ -598,7 +663,7 @@ int ween_menu_mnemonic(HMENU menu, unsigned ch)
 int ween_menu_cues = 0;
 
 static void draw_label(ween_surface *s, const ween_strike *f, int x, int y,
-                       const char *text, int len, ween_color c)
+                       const WCHAR *text, int len, ween_color c)
 {
     struct ween_dc dc;
     RECT r;
@@ -612,7 +677,7 @@ static void draw_label(ween_surface *s, const ween_strike *f, int x, int y,
     r.top = y;
     r.right = s->w;
     r.bottom = y + 32;
-    DrawTextA(&dc, text, len, &r,
+    DrawTextW(&dc, text, len, &r,
               DT_LEFT | DT_SINGLELINE | (ween_menu_cues ? 0 : DT_HIDEPREFIX));
 }
 
@@ -674,12 +739,12 @@ void ween_menu_draw_popup(HMENU menu, ween_surface *s, const ween_strike *f,
     for (int i = 0; i < menu->count; i++) {
         ween_menuitem *it = &menu->item[i];
         int len;
-        const char *acc = accel_of(it->text, &len);
+        const WCHAR *acc = accel_of(it->text, &len);
         int lw = label_drawn(f, it->text, len);
         if (lw > label)
             label = lw;
         if (acc) {
-            int aw = text_drawn(f, acc, (int)strlen(acc));
+            int aw = text_drawn(f, acc, ween_wide_len(acc));
             if (aw > accel)
                 accel = aw;
         }
@@ -691,7 +756,7 @@ void ween_menu_draw_popup(HMENU menu, ween_surface *s, const ween_strike *f,
     for (int i = 0; i < menu->count; i++) {
         ween_menuitem *it = &menu->item[i];
         int len;
-        const char *acc = accel_of(it->text, &len);
+        const WCHAR *acc = accel_of(it->text, &len);
         ween_color fg = WEEN_BLACK;
 
         if (it->flags & MF_SEPARATOR) {
@@ -742,12 +807,12 @@ void ween_menu_draw_popup(HMENU menu, ween_surface *s, const ween_strike *f,
         if (fg == WEEN_SHADOW && i != hot) {
             draw_label(s, lf, gutter + 1, ty + 1, it->text, len, WEEN_WHITE);
             if (acc)
-                draw_label(s, f, accel_x + 1, ty + 1, acc, (int)strlen(acc),
+                draw_label(s, f, accel_x + 1, ty + 1, acc, ween_wide_len(acc),
                            WEEN_WHITE);
         }
         draw_label(s, lf, gutter, ty, it->text, len, fg);
         if (acc)
-            draw_label(s, f, accel_x, ty, acc, (int)strlen(acc), fg);
+            draw_label(s, f, accel_x, ty, acc, ween_wide_len(acc), fg);
         if (it->popup) { /* centred in its column at the right */
             int col = w - inset - arrow_col;
             if (fg == WEEN_SHADOW && i != hot)

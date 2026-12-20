@@ -71,7 +71,11 @@ carries text. The others, the controls of this library among them for now,
 are handed the `A` form, in code page 1252. `wide.c` converts a message
 sent in one form to a window of the other, both ways; a character with no
 byte in code page 1252 reaches an ANSI window as a question mark, as it
-does on Windows. The queue holds characters in UTF-16. The backends only blit the finished buffer and report input; they never
+does on Windows. The queue holds characters in UTF-16. Menus keep their text
+in UTF-16 whichever form added it. A dialog template is UTF-16 and is read
+as such: its windows are made through `CreateWindowExW`, and a dialog made
+by `CreateDialogW` or `DialogBoxW` has a Unicode frame and a procedure that
+is handed the `W` form of the messages. The backends only blit the finished buffer and report input; they never
 draw. On Windows there is no backend: your code just uses the real thing.
 
 ## Build

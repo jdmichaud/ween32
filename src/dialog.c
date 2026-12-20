@@ -79,8 +79,11 @@ static DWORD rd_d(const unsigned char *b, size_t o)
 
 /* A template "sz_Or_Ord": 0x0000 = empty, 0xFFFF + WORD = ordinal, else a
  * null-terminated UTF-16 string. Returns the cursor past it; captures the
- * ordinal in *ord (0 empty, 0xFFFF string) and the ASCII of a string in str. */
-static size_t parse_sz(const unsigned char *b, size_t o, WORD *ord, char *str,
+ * ordinal in *ord (0 empty, 0xFFFF string) and the string in str, in
+ * UTF-16 as the template has it. It used to keep the low byte of each
+ * character, which is not code page 1252: the euro sign, U+20AC, came out
+ * as 0xAC, the not sign. */
+static size_t parse_sz(const unsigned char *b, size_t o, WORD *ord, WCHAR *str,
                        int cap)
 {
     WORD w = rd_w(b, o);
@@ -106,7 +109,7 @@ static size_t parse_sz(const unsigned char *b, size_t o, WORD *ord, char *str,
         if (ch == 0)
             break;
         if (str && i < cap - 1)
-            str[i++] = (char)ch;
+            str[i++] = (WCHAR)ch;
     }
     if (str)
         str[i] = 0;
@@ -134,6 +137,22 @@ static const char *class_from_ord(WORD ord)
     }
 }
 
+static void wide_copy(WCHAR *out, int cap, const char *in)
+{
+    int i = 0;
+    for (; in[i] && i < cap - 1; i++)
+        out[i] = (WCHAR)(unsigned char)in[i];
+    out[i] = 0;
+}
+
+static void narrow_copy(char *out, int cap, const WCHAR *in)
+{
+    int i = 0;
+    for (; in[i] && i < cap - 1; i++)
+        out[i] = (char)ween_narrow_char(in[i]);
+    out[i] = 0;
+}
+
 /* The dialog frame's window proc ("#32770"): give the app's DLGPROC first
  * refusal, then fall back to the default dialog processing. */
 /* A message box's own metrics. Declared here because the box's paint wants
@@ -158,17 +177,56 @@ static int dlg_returns_answer(UINT msg)
     }
 }
 
+/* The dialog procedure takes the form it was given in: CreateDialogW and
+ * DialogBoxW hand over one that takes UTF-16 (wide.c). */
+static INT_PTR call_dlgproc(HWND w, int wide, UINT msg, WPARAM wp, LPARAM lp)
+{
+    WNDPROC proc = (WNDPROC)(void (*)(void))w->dlgproc;
+    if (wide == w->dlg_unicode)
+        return w->dlgproc(w, msg, wp, lp);
+    return wide ? (INT_PTR)ween_call_a_from_w(proc, w, msg, wp, lp)
+                : (INT_PTR)ween_call_w_from_a(proc, w, msg, wp, lp);
+}
+
 static LRESULT dlg_class_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (w->dlgproc) {
         INT_PTR r;
         w->dlg_msgresult = 0;
         w->dlg_msgresult_set = 0;
-        r = w->dlgproc(w, msg, wp, lp);
+        r = call_dlgproc(w, 0, msg, wp, lp);
         if (r)
             return dlg_returns_answer(msg) ? (LRESULT)r : w->dlg_msgresult;
     }
     return DefDlgProcA(w, msg, wp, lp);
+}
+
+/* The frame of a Unicode dialog, which keeps its title in UTF-16. */
+static LRESULT CALLBACK dlg_class_proc_w(HWND w, UINT msg, WPARAM wp,
+                                         LPARAM lp)
+{
+    if (w->dlgproc) {
+        INT_PTR r;
+        w->dlg_msgresult = 0;
+        w->dlg_msgresult_set = 0;
+        r = call_dlgproc(w, 1, msg, wp, lp);
+        if (r)
+            return dlg_returns_answer(msg) ? (LRESULT)r : w->dlg_msgresult;
+    }
+    return DefDlgProcW(w, msg, wp, lp);
+}
+
+/* Text is DefWindowProcW's; the rest is the dialog's, in either form. */
+LRESULT DefDlgProcW(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_SETTEXT:
+    case WM_GETTEXT:
+    case WM_GETTEXTLENGTH:
+        return DefWindowProcW(dlg, msg, wp, lp);
+    default:
+        return ween_call_a_from_w(DefDlgProcA, dlg, msg, wp, lp);
+    }
 }
 
 LRESULT DefDlgProcA(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
@@ -253,9 +311,30 @@ static int wnd_contains(HWND root, HWND w)
     return 0;
 }
 
+static HWND create_dialog(HINSTANCE inst, LPCDLGTEMPLATEA tmpl, HWND parent,
+                          DLGPROC proc, LPARAM init_param, int wide);
+
 HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
                                 HWND parent, DLGPROC proc, LPARAM init_param)
 {
+    return create_dialog(inst, tmpl, parent, proc, init_param, 0);
+}
+
+HWND CreateDialogIndirectParamW(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
+                                HWND parent, DLGPROC proc, LPARAM init_param)
+{
+    return create_dialog(inst, tmpl, parent, proc, init_param, 1);
+}
+
+/* Both forms. The template is UTF-16 either way, and the windows are made
+ * with it through CreateWindowExW: an ANSI control is handed its text in
+ * code page 1252 on the way, a Unicode one as the template has it. A
+ * Unicode dialog's frame keeps its title in UTF-16 and its procedure is
+ * handed the W form of the messages. */
+static HWND create_dialog(HINSTANCE inst, LPCDLGTEMPLATEA tmpl, HWND parent,
+                          DLGPROC proc, LPARAM init_param, int wide)
+{
+    static const WCHAR dialog_class[] = { '#', '3', '2', '7', '7', '0', 0 };
     HWND was_focused = ween_focus_get();
     if (!tmpl)
         return NULL;
@@ -296,18 +375,20 @@ HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
         cy = (short)rd_w(b, 16);
         p = 18;
     }
-    char title[128];
+    WCHAR title[128];
     p = parse_sz(b, p, NULL, NULL, 0);        /* menu */
     p = parse_sz(b, p, NULL, NULL, 0);        /* class (ignored: our own) */
-    p = parse_sz(b, p, NULL, title, sizeof title); /* title */
+    p = parse_sz(b, p, NULL, title, 128);     /* title */
     char face[64];
     face[0] = 0;
     if (style & DS_SETFONT) {
         /* point size, and in the extended one a weight, a slant and a
          * character set with it -- none of which is used here, the face
          * being what a strike is chosen by. */
+        WCHAR face_w[64];
         p += ex ? 6 : 2;
-        p = parse_sz(b, p, NULL, face, sizeof face); /* typeface */
+        p = parse_sz(b, p, NULL, face_w, 64); /* typeface */
+        narrow_copy(face, (int)sizeof face, face_w);
     }
 
     /* A template names the face it was laid out in, and the dialog and
@@ -350,14 +431,19 @@ HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
      * into it, as into any WS_EX_CONTROLPARENT window. */
     if (style & DS_CONTROL)
         dex |= WS_EX_CONTROLPARENT;
-    HWND dlg = CreateWindowExA(dex, "#32770", title, style, px, py, win_w,
+    HWND dlg = CreateWindowExW(dex, dialog_class, title, style, px, py, win_w,
                                win_h, parent, NULL, inst, NULL);
     if (!dlg)
         return NULL;
     dlg->is_dialog = 1;
     dlg->dlg_prev_focus = was_focused;
     dlg->dlgproc = proc;
+    dlg->dlg_unicode = wide;
     dlg->font = dlg_font;
+    if (wide) {
+        SetWindowLongPtrW(dlg, GWLP_WNDPROC, (LONG_PTR)dlg_class_proc_w);
+        ween_wnd_set_text_w(dlg, title); /* what code page 1252 lost */
+    }
 
     /* Instantiate every control. Its position and its size are mapped
      * *separately* -- pixel_x = MulDiv(x, bx, 4) and pixel_cx = MulDiv(cx,
@@ -398,14 +484,18 @@ HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
         WORD cls_ord;
         /* Room for a paragraph: a label in a dialog is often one, and the
          * shell's are. */
-        char cls_str[32], itext[512];
-        p = parse_sz(b, p, &cls_ord, cls_str, sizeof cls_str);
-        p = parse_sz(b, p, NULL, itext, sizeof itext);
+        WCHAR cls_w[32], itext[512];
+        char cls_a[32];
+        p = parse_sz(b, p, &cls_ord, cls_w, 32);
+        p = parse_sz(b, p, NULL, itext, 512);
         WORD cdata = rd_w(b, p);
         p += 2 + cdata; /* creation data block */
 
-        const char *cls = cls_str[0] ? cls_str : class_from_ord(cls_ord);
-        HWND c = CreateWindowExA(iex, cls, itext, istyle | WS_CHILD, MX(ix),
+        if (!cls_w[0])
+            wide_copy(cls_w, 32, class_from_ord(cls_ord));
+        narrow_copy(cls_a, (int)sizeof cls_a, cls_w);
+        const char *cls = cls_a;
+        HWND c = CreateWindowExW(iex, cls_w, itext, istyle | WS_CHILD, MX(ix),
                                  MY(iy), MX(icx), MY(icy), dlg,
                                  (HMENU)(UINT_PTR)id, inst, NULL);
         /* The strike straight on, not through WM_SETFONT: that takes an
@@ -433,7 +523,8 @@ HWND CreateDialogIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
 
     /* WM_INITDIALOG (after the controls exist). TRUE => set default focus. */
     HWND first = ween_tab_next(dlg, NULL, 1);
-    INT_PTR r = SendMessageA(dlg, WM_INITDIALOG, (WPARAM)first, init_param);
+    INT_PTR r = wide ? SendMessageW(dlg, WM_INITDIALOG, (WPARAM)first, init_param)
+                     : SendMessageA(dlg, WM_INITDIALOG, (WPARAM)first, init_param);
     if (r && first) {
         dlg_focus(first);
     } else if (!r) {
@@ -642,8 +733,23 @@ BOOL EndDialog(HWND dlg, INT_PTR result)
 /* The modal loop. The owner is disabled for as long as the dialog is up —
  * that is the whole of what "modal" means in win32 — and the loop runs the
  * dialog's own keyboard conventions before dispatching, as an app's would. */
+static INT_PTR dialog_box(HINSTANCE inst, LPCDLGTEMPLATEA tmpl, HWND owner,
+                          DLGPROC proc, LPARAM param, int wide);
+
 INT_PTR DialogBoxIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
                                 HWND owner, DLGPROC proc, LPARAM param)
+{
+    return dialog_box(inst, tmpl, owner, proc, param, 0);
+}
+
+INT_PTR DialogBoxIndirectParamW(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
+                                HWND owner, DLGPROC proc, LPARAM param)
+{
+    return dialog_box(inst, tmpl, owner, proc, param, 1);
+}
+
+static INT_PTR dialog_box(HINSTANCE inst, LPCDLGTEMPLATEA tmpl, HWND owner,
+                          DLGPROC proc, LPARAM param, int wide)
 {
     /* The owner goes down before the dialog exists, so that a DLGPROC seeing
      * WM_INITDIALOG already finds the window it belongs to disabled. */
@@ -651,7 +757,7 @@ INT_PTR DialogBoxIndirectParamA(HINSTANCE inst, LPCDLGTEMPLATEA tmpl,
     if (reenable)
         EnableWindow(owner, FALSE);
 
-    HWND dlg = CreateDialogIndirectParamA(inst, tmpl, owner, proc, param);
+    HWND dlg = create_dialog(inst, tmpl, owner, proc, param, wide);
     if (!dlg) {
         if (reenable)
             EnableWindow(owner, TRUE);
@@ -1005,4 +1111,16 @@ int MessageBoxA(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     if (!box->destroyed)
         DestroyWindow(box);
     return result ? result : ids[0];
+}
+
+/* The box is made of ANSI controls -- a static for each line, a button for
+ * each answer -- so its text goes to them in code page 1252 whichever form
+ * it came in, and converting here comes to the same. */
+int MessageBoxW(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type)
+{
+    char *t = ween_narrow_dup(text), *c = ween_narrow_dup(caption);
+    int r = MessageBoxA(owner, t ? t : "", c, type);
+    free(t);
+    free(c);
+    return r;
 }

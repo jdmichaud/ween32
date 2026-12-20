@@ -384,7 +384,7 @@ int LoadStringW(HINSTANCE inst, UINT id, LPWSTR buf, int max)
 static const unsigned char *menu_level(HMENU into, const unsigned char *p,
                                        const unsigned char *end, int depth)
 {
-    char text[256];
+    WCHAR text[256]; /* UTF-16, as the template has it and the menu keeps it */
     while (p + 2 <= end) {
         unsigned flags = rd16(p);
         unsigned id = 0;
@@ -397,12 +397,14 @@ static const unsigned char *menu_level(HMENU into, const unsigned char *p,
             p += 2;
         }
         chars = wide_len(p, end);
-        wide_to_ansi(p, chars, text, (int)sizeof text);
+        for (int k = 0; k < chars && k < 255; k++)
+            text[k] = (WCHAR)rd16(p + 2 * k);
+        text[chars < 255 ? chars : 255] = 0;
         p += (chars + 1) * 2;
         if (flags & MFR_POPUP) {
             HMENU sub = CreatePopupMenu();
             if (sub && depth < 8) {
-                AppendMenuA(into, MF_POPUP, (UINT_PTR)sub, text);
+                AppendMenuW(into, MF_POPUP, (UINT_PTR)sub, text);
                 p = menu_level(sub, p, end, depth + 1);
             }
         } else {
@@ -414,7 +416,7 @@ static const unsigned char *menu_level(HMENU into, const unsigned char *p,
             unsigned mf = flags & ~(unsigned)MFR_END;
             if (!chars && !id)
                 mf |= MF_SEPARATOR;
-            AppendMenuA(into, mf, (UINT_PTR)id, chars ? text : NULL);
+            AppendMenuW(into, mf, (UINT_PTR)id, chars ? text : NULL);
         }
         if (flags & MFR_END)
             break;
@@ -510,6 +512,39 @@ HWND CreateDialogParamA(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc,
     if (!p)
         return NULL;
     return CreateDialogIndirectParamA(inst, (LPCDLGTEMPLATEA)p, owner, proc,
+                                      param);
+}
+
+/* The W forms take a name as FindResourceW does: a number, "#n" or a
+ * string. */
+static const unsigned char *dialog_template_w(LPCWSTR name)
+{
+    res_key n, t;
+    HRSRC e;
+    if (!name)
+        return NULL;
+    n = key_w(name);
+    t = key_num(WEEN_RT_DIALOG);
+    e = find_resource(&n, &t);
+    return e ? res_data((const unsigned char *)e, NULL) : NULL;
+}
+
+INT_PTR DialogBoxParamW(HINSTANCE inst, LPCWSTR name, HWND owner, DLGPROC proc,
+                        LPARAM param)
+{
+    const unsigned char *p = dialog_template_w(name);
+    if (!p)
+        return -1;
+    return DialogBoxIndirectParamW(inst, (LPCDLGTEMPLATEA)p, owner, proc, param);
+}
+
+HWND CreateDialogParamW(HINSTANCE inst, LPCWSTR name, HWND owner, DLGPROC proc,
+                        LPARAM param)
+{
+    const unsigned char *p = dialog_template_w(name);
+    if (!p)
+        return NULL;
+    return CreateDialogIndirectParamW(inst, (LPCDLGTEMPLATEA)p, owner, proc,
                                       param);
 }
 
