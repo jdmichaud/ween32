@@ -29,6 +29,10 @@ static int g_focus_drawn = -1;
 static int g_chosen_drawn; /* a bit per row of g_multi drawn chosen */
 static int g_multi_focus = -1;
 static HWND g_multi;
+static HWND g_empty;
+static int g_empty_drawn;
+static int g_empty_item = 99;
+static UINT g_empty_state;
 static int g_selchanges;
 static RECT g_static;
 static RECT g_second;
@@ -51,6 +55,12 @@ static LRESULT CALLBACK host_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_DRAWITEM) {
         const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
+        if (di->hwndItem == g_empty) {
+            g_empty_drawn++;
+            g_empty_item = (int)di->itemID;
+            g_empty_state = di->itemState;
+            return TRUE;
+        }
         if (di->CtlType != ODT_LISTBOX || di->CtlID != ID_LIST)
             g_bad_type++;
         g_drawn++;
@@ -329,6 +339,25 @@ int main(void)
     UpdateWindow(button);
     CHECK(!(g_button_state & ODS_DISABLED) && (g_button_state & ODS_FOCUS),
           "and that it has the focus");
+
+    /* an empty list with the focus: the owner is asked for the focus
+     * rectangle of the row the first item would have, as item -1 */
+    HWND empty = g_empty = CreateWindowExA(0, "LISTBOX", "",
+                                 WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWFIXED |
+                                     LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT,
+                                 10, 200, 120, 50, host,
+                                 (HMENU)(UINT_PTR)ID_LIST, NULL, NULL);
+    SendMessageA(empty, LB_SETITEMHEIGHT, 0, 16);
+    InvalidateRect(empty, NULL, TRUE);
+    UpdateWindow(empty);
+    CHECK(g_empty_drawn == 0,
+          "an empty list without the focus asks its owner nothing");
+    SetFocus(empty);
+    InvalidateRect(empty, NULL, TRUE);
+    UpdateWindow(empty);
+    CHECK(g_empty_drawn > 0 && g_empty_item == -1 &&
+              (g_empty_state & ODS_FOCUS),
+          "with the focus it asks for the focus rectangle of item -1");
 
     DestroyWindow(host);
     return g_failures ? 1 : 0;

@@ -2455,6 +2455,32 @@ static void listbox_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         draw_item(wnd, dc, it->item[i], 0, y, width, ih,
                   lb_chosen(wnd, it, i));
     }
+    /* **An empty list that has the focus still shows where it is**: win32
+     * puts the focus rectangle on the row the first item would have, and
+     * asks the owner of an owner-drawn list for it with an item of -1
+     * (Excel's Custom Views with no view, v09-cv-empty.png). */
+    if ((!it || it->count == 0) && GetFocus() == wnd) {
+        if ((wnd->style & LBS_OWNERDRAWFIXED) && wnd->parent) {
+            DRAWITEMSTRUCT di;
+            memset(&di, 0, sizeof di);
+            di.CtlType = ODT_LISTBOX;
+            di.CtlID = (UINT)wnd->id;
+            di.itemID = (UINT)-1;
+            di.itemAction = ODA_FOCUS;
+            di.itemState = ODS_FOCUS;
+            di.hwndItem = wnd;
+            di.hDC = dc;
+            di.rcItem.right = width;
+            di.rcItem.bottom = ih;
+            SendMessageA(wnd->parent, WM_DRAWITEM, (WPARAM)wnd->id,
+                         (LPARAM)&di);
+        } else {
+            RECT first = { 0, 0, 0, 0 };
+            first.right = width;
+            first.bottom = ih;
+            DrawFocusRect(dc, &first);
+        }
+    }
     if (sb) {
         /* the range a click works in: the items, a page of them shown */
         int visible = (r.bottom - r.top) / ih;
