@@ -37,6 +37,24 @@ static int g_failures = 0;
 static WPARAM g_size_kind = 99;
 static int g_size_w, g_size_h, g_sizes;
 
+/* Whether the last frame sent to the screen covered the whole window. */
+static int shown_whole(HWND wnd)
+{
+    RECT d;
+    ween_headless_last_damage(&d);
+    return d.left <= 0 && d.top <= 0 && d.right >= wnd->surface.w &&
+           d.bottom >= wnd->surface.h;
+}
+
+/* Changes a corner of the window, so that the last frame sent is a small
+ * one. */
+static void show_a_corner(HWND wnd)
+{
+    RECT corner = {0, 0, 4, 4};
+    InvalidateRect(wnd, &corner, TRUE);
+    UpdateWindow(wnd);
+}
+
 static LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -158,6 +176,29 @@ int main(void)
     GetWindowRect(fixed, &r);
     CHECK(r.right - r.left == 300 && r.bottom - r.top == 200,
           "a window of a fixed size keeps it");
+
+    /* A window manager that puts a window up tells it where it is, and the
+     * X11 backend drops the exposes that come with that notice: the size it
+     * announces is taken to be drawn anyway. A window of a fixed size takes
+     * no size, so the notice itself must have it drawn again, whole. Without
+     * that a dialog put up by a reparenting window manager stayed blank
+     * until something else damaged it. */
+    {
+        show_a_corner(fixed);
+        pump();
+        CHECK(!shown_whole(fixed), "(a small change sends a small frame)");
+        wm_imposes(fixed, 300, 200);
+        pump();
+        CHECK(shown_whole(fixed),
+              "a notice of geometry has a window of a fixed size shown again");
+        show_a_corner(wnd);
+        pump();
+        CHECK(!shown_whole(wnd), "(a small change sends a small frame)");
+        wm_imposes(wnd, 900, 600);
+        pump();
+        CHECK(shown_whole(wnd),
+              "and a sizeable one told the size it already has");
+    }
 
     if (g_failures)
         printf("%d check(s) failed\n", g_failures);

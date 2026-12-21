@@ -3925,7 +3925,16 @@ static void resize_top(struct ween_wnd *top, int w, int h)
  * the whole of the screen it is given. */
 static void take_window_system_size(struct ween_wnd *top, int w, int h)
 {
-    if (!top || top->parent || !(top->style & WS_THICKFRAME))
+    if (!top)
+        return;
+    /* The notice also stands for the exposes that came with it, which the
+     * backend drops (ween_internal.h, WEEN_EV_RESIZE). A window that takes a
+     * new size is drawn whole for that; one that does not -- a fixed size, or
+     * the size it already had -- is still owed the drawing. Without it a
+     * dialog put up by a reparenting window manager stayed blank until
+     * something else damaged it. */
+    ween_damage_all(top);
+    if (top->parent || !(top->style & WS_THICKFRAME))
         return;
     if (top->maximized && ween_active_backend &&
         ween_active_backend->maximize)

@@ -386,13 +386,30 @@ int ween_headless_window_shown(void *win)
     return win ? ((hl_win *)win)->shown : 0;
 }
 
+/* The part of the window the last present put on the screen; the whole of it
+ * when the core gave no rectangle. */
+static RECT g_last_damage;
+
+void ween_headless_last_damage(RECT *out)
+{
+    *out = g_last_damage;
+}
+
 static void hl_present(void *win, const ween_surface *s, const RECT *damage)
 {
-    /* Nothing is on a screen here, so what changed does not matter: what is
-     * written out is the whole frame, which is what a test compares. */
-    (void)damage;
+    /* Nothing is on a screen here, so what changed does not matter for the
+     * picture: what is written out is the whole frame, which is what a test
+     * compares. The rectangle is kept for a test that asks what a real
+     * display would have been sent. */
     if (win && !((hl_win *)win)->shown)
         return; /* made but not put up: nothing of it is on the screen */
+    if (damage) {
+        g_last_damage = *damage;
+    } else {
+        g_last_damage.left = g_last_damage.top = 0;
+        g_last_damage.right = s->w;
+        g_last_damage.bottom = s->h;
+    }
     if (win) /* what the pointer will be offset against, as on a real display */
         ween_letterbox_shown(&((hl_win *)win)->box, s->w * ween_zoom(),
                              s->h * ween_zoom());

@@ -880,7 +880,9 @@ typedef enum {
     WEEN_EV_MOUSE_MOVE,
     WEEN_EV_KEY,   /* vk: translated virtual-key code */
     WEEN_EV_WHEEL,  /* button: +1 away from the user, -1 toward */
-    WEEN_EV_RESIZE, /* x, y: the window's new size */
+    WEEN_EV_RESIZE, /* x, y: the window's new size; the window is also to be
+                     * shown again whole, as after WEEN_EV_EXPOSE: a backend
+                     * may drop the exposes that came with the notice */
     WEEN_EV_CLOSE,
     WEEN_EV_TIME, /* x: virtual milliseconds elapsed (headless timer tests) */
     WEEN_EV_END /* event source exhausted (headless) / connection lost */
@@ -1063,6 +1065,8 @@ int ween_headless_window_shown(void *backend_win); /* on the screen, or kept bac
  * last, which is what a test asks about instead of looking at a screen. */
 int ween_headless_window_raised(void *backend_win);
 void ween_headless_set_bmp_path(const char *path); /* written on present */
+/* The part of the window the last present sent to the screen. */
+void ween_headless_last_damage(RECT *out);
 const ween_surface *ween_headless_surface(void);   /* last presented */
 
 #endif /* WEEN_INTERNAL_H */
