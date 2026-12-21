@@ -2959,6 +2959,11 @@ BOOL MoveWindow(HWND wnd, int x, int y, int w, int h, BOOL repaint);
 #define GW_CHILD 5
 #define SWP_NOREDRAW 0x0008
 #define SWP_NOACTIVATE 0x0010
+/* The frame changed: a style set with SetWindowLong(GWL_STYLE) takes effect
+ * on the frame only when SetWindowPos is told so. The client area is laid
+ * out again inside the same window rectangle, the window hears WM_SIZE when
+ * its client size changed, and the whole of it is painted again. */
+#define SWP_FRAMECHANGED 0x0020
 #define SWP_SHOWWINDOW 0x0040
 #define SWP_HIDEWINDOW 0x0080
 BOOL SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy,

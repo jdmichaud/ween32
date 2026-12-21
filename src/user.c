@@ -1262,6 +1262,12 @@ BOOL ShowWindow(HWND wnd, int cmd)
     else if (cmd == SW_RESTORE && !wnd->parent)
         ween_restore(wnd);
     wnd->visible = cmd != SW_HIDE;
+    /* WS_VISIBLE follows, as in win32: a style read with GetWindowLong and
+     * written back with a bit changed must not hide a window that shows. */
+    if (wnd->visible)
+        wnd->style |= WS_VISIBLE;
+    else
+        wnd->style &= ~(DWORD)WS_VISIBLE;
     /* A window of its own is put on the screen or taken off it; a child is
      * only a rectangle in its parent's, and repainting is the whole of it. */
     if (!wnd->parent && wnd->backend_win && ween_active_backend) {
@@ -1517,7 +1523,27 @@ BOOL SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy,
         cx = wnd->w;
         cy = wnd->h;
     }
+    /* **The frame is whatever the style says when it is asked for**: the
+     * client rectangle is computed from the style each time, so a style
+     * changed with SetWindowLong already moved it. What SWP_FRAMECHANGED
+     * adds is what the window was not told: its client size, when the move
+     * itself does not change the window's size and so says nothing, and a
+     * repaint of the frame. SetWindowLong kept the client size the window
+     * last heard of (`told_w`, `told_h`). */
+    int same_size = cx == wnd->w && cy == wnd->h;
     MoveWindow(wnd, x, y, cx, cy, (flags & SWP_NOREDRAW) ? FALSE : TRUE);
+    if (flags & SWP_FRAMECHANGED) {
+        RECT cr;
+        GetClientRect(wnd, &cr);
+        if (wnd->frame_stale && same_size &&
+            (cr.right != wnd->told_w || cr.bottom != wnd->told_h))
+            SendMessageA(wnd, WM_SIZE,
+                         wnd->maximized ? SIZE_MAXIMIZED : SIZE_RESTORED,
+                         MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
+        wnd->frame_stale = 0;
+        if (!(flags & SWP_NOREDRAW))
+            ween_damage_all(wnd);
+    }
     if (flags & SWP_SHOWWINDOW)
         ShowWindow(wnd, SW_SHOW);
     if (flags & SWP_HIDEWINDOW)
@@ -2026,6 +2052,13 @@ LONG SetWindowLongA(HWND wnd, int index, LONG value)
     was = GetWindowLongA(wnd, index);
     switch (index) {
     case GWL_STYLE:
+        if (!wnd->frame_stale) {
+            RECT cr;
+            GetClientRect(wnd, &cr);
+            wnd->told_w = cr.right;
+            wnd->told_h = cr.bottom;
+            wnd->frame_stale = 1;
+        }
         wnd->style = (DWORD)value;
         wnd->visible = (wnd->style & WS_VISIBLE) != 0;
         SendMessageA(wnd, WM_STYLECHANGED, (WPARAM)GWL_STYLE, 0);

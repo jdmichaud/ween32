@@ -634,6 +634,10 @@ struct ween_wnd {
     int nc_close_pressed;   /* close-box tracking */
     int nc_button_pressed;  /* 1 maximize, 2 minimize, 0 none */
     int maximized;          /* drawn as restore, and SC_MAXIMIZE toggles it */
+    /* The client size the window was last told, kept from the first change
+     * of style until SetWindowPos(SWP_FRAMECHANGED) tells it the new one. */
+    int frame_stale;
+    int told_w, told_h;
     /* DragAcceptFiles: whether this window would take files dropped on it.
        Nothing can drop on it yet -- the backend does not speak XDND -- so
        this is remembered and read by nobody but the call that set it. */

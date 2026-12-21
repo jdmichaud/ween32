@@ -512,6 +512,7 @@ pub const SWP_NOREDRAW = 0x0008;
 pub const SWP_NOACTIVATE = 0x0010;
 pub const SWP_SHOWWINDOW = 0x0040;
 pub const SWP_HIDEWINDOW = 0x0080;
+pub const SWP_FRAMECHANGED = 0x0020;
 pub extern fn InvalidateRect(wnd: HWND, rect: ?*const RECT, erase: BOOL) callconv(.c) BOOL;
 pub extern fn UpdateWindow(wnd: HWND) callconv(.c) BOOL;
 pub extern fn GetDlgItem(dlg: HWND, id: c_int) callconv(.c) ?HWND;
