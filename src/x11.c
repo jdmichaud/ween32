@@ -335,6 +335,7 @@ typedef struct x11_win_s {
     ween_letterbox box;
     int zoom;    /* integer HiDPI magnification */
     int mapped;  /* shown at least once */
+    int resizable; /* the window manager may size it */
     ween_surface zbuf; /* zoomed present buffer (zoom > 1) */
     struct x11_win_s *next;
 } x11_win;
@@ -602,10 +603,15 @@ static void x11_screen_size(int *w, int *h)
     *h = XDisplayHeight(g_dpy, scr) / zoom;
 }
 
-static void x11_set_resizable(void *win, int resizable)
+/* Tells the window manager what sizes the window may take: any, or only
+ * the one it has now. A fixed window that changes its own size has to say
+ * so again, or a window manager that respects the hints keeps it at the
+ * size it was opened at: an alert is opened at one size and then sized to
+ * its text, and it came up cut on the right with a band above and below. */
+static void x11_size_hints(x11_win *xw)
 {
-    x11_win *xw = win;
     XSizeHints hints;
+    int resizable = xw->resizable;
     memset(&hints, 0, sizeof(hints));
     hints.flags = X_PMinSize | (resizable ? 0 : X_PMaxSize);
     hints.min_width = resizable ? 120 : xw->w * xw->zoom;
@@ -613,6 +619,13 @@ static void x11_set_resizable(void *win, int resizable)
     hints.max_width = xw->w * xw->zoom;
     hints.max_height = xw->h * xw->zoom;
     XSetWMNormalHints(xw->dpy, xw->win, &hints);
+}
+
+static void x11_set_resizable(void *win, int resizable)
+{
+    x11_win *xw = win;
+    xw->resizable = resizable;
+    x11_size_hints(xw);
     XFlush(xw->dpy);
 }
 
@@ -765,6 +778,8 @@ static void x11_resize(void *win, int w, int h)
      * window manager grants the request. */
     xw->w = w;
     xw->h = h;
+    /* before the request: the hints are what it is judged against */
+    x11_size_hints(xw);
     XResizeWindow(xw->dpy, xw->win, (unsigned)(w * xw->zoom),
                   (unsigned)(h * xw->zoom));
     /* And the letterbox with it, rather than waiting for the server to say

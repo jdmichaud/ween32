@@ -42,3 +42,4 @@ __pycache__/
 # tools/package.sh writes the tarball, its fetch cache and the throwaway
 # consumer here.
 build/
+tests/x11_hints_probe

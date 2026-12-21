@@ -220,6 +220,13 @@ tests/main_test: tests/main_test.c libween32.a
 test: $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
 
+# What only a real X server can show: skipped without Xvfb.
+tests/x11_hints_probe: tests/x11_hints_probe.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/x11_hints_probe.c libween32.a $(LIBS)
+
+test-x11: tests/x11_hints_probe
+	@tests/x11_hints.sh
+
 # The other half of the promise: the same example source has to build against
 # the real windows.h, and the constants have to be the numbers Windows gives
 # them. Needs zig for its bundled mingw-w64 headers; skipped without it.
@@ -274,4 +281,4 @@ win32:
 clean:
 	rm -f $(OBJS) libween32.a $(EXAMPLES) $(TESTS)
 
-.PHONY: all test win32 clean
+.PHONY: all test test-x11 win32 clean
