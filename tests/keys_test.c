@@ -294,6 +294,9 @@ int main(void)
      * window until the function keys were in it — the headless script injects
      * virtual keys straight and so never showed it. */
     {
+        CHECK(ween_x11_keysym_to_vk(0xff63) == VK_INSERT &&
+                  ween_x11_keysym_to_vk(0xff9e) == VK_INSERT,
+              "Insert, on the keypad too, is VK_INSERT");
         CHECK(ween_x11_keysym_to_vk(0xffbf) == VK_F2 &&
                   ween_x11_keysym_to_vk(0xffc2) == VK_F5,
               "F2 and F5 come through as their virtual keys");

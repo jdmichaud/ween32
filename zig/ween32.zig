@@ -2006,6 +2006,7 @@ pub const VK_LEFT = 0x25;
 pub const VK_UP = 0x26;
 pub const VK_RIGHT = 0x27;
 pub const VK_DOWN = 0x28;
+pub const VK_INSERT = 0x2D;
 pub const VK_DELETE = 0x2E;
 pub const VK_F7 = 0x76;
 pub const VK_F8 = 0x77;

@@ -1770,6 +1770,7 @@ HINSTANCE GetModuleHandleW(LPCWSTR name);
 #define VK_UP 0x26
 #define VK_RIGHT 0x27
 #define VK_DOWN 0x28
+#define VK_INSERT 0x2D
 #define VK_DELETE 0x2E
 /* The punctuation keys of a US keyboard. */
 #define VK_OEM_1 0xBA      /* ; */

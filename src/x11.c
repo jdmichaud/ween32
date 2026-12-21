@@ -37,6 +37,9 @@ unsigned ween_x11_keysym_to_vk(unsigned long ks)
         return VK_BACK;
     case 0xffff:
         return VK_DELETE;
+    case 0xff63: /* Insert */
+    case 0xff9e: /* KP_Insert */
+        return VK_INSERT;
     case 0xff50:
         return VK_HOME;
     case 0xff57:
