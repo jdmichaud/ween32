@@ -4284,8 +4284,19 @@ static void child_key_track(struct ween_wnd *child, int sizing)
     RECT now = from;
     int edge_x = 0, edge_y = 0; /* -1 the left or top edge, 1 the other */
     for (;;) {
-        ween_event ev = ween_active_backend->next_event(source, -1);
+        ween_event ev;
+        MSG posted;
         int dx = 0, dy = 0;
+        /* A key already in the queue of messages counts first, as in the
+         * loop of Windows, which reads its keys there: a program can post
+         * the arrows and Enter before it asks for the move. */
+        if (PeekMessageA(&posted, NULL, WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE)) {
+            memset(&ev, 0, sizeof(ev));
+            ev.kind = WEEN_EV_KEY;
+            ev.vk = (unsigned)posted.wParam;
+        } else {
+            ev = ween_active_backend->next_event(source, -1);
+        }
         if (ev.kind == WEEN_EV_EXPOSE) {
             ween_mark_exposed(&ev);
             ween_flush_paint();
@@ -4656,7 +4667,16 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
                 /* the frame of a child: its own to track, inside its parent */
                 /* twice on the caption: an icon goes back to what it was, a
                  * window with a maximise box is maximised */
-                if (ch == HTCAPTION && g_dblclk &&
+                if (ch == HTSYSMENU) {
+                    /* the icon: its menu, which the window shows itself
+                     * (the library has none), and twice, Close */
+                    int sx = 0, sy = 0;
+                    ween_window_origin(top, &sx, &sy);
+                    SendMessageA(child, WM_SYSCOMMAND,
+                                 g_dblclk ? SC_CLOSE : SC_MOUSEMENU,
+                                 MAKELPARAM((WORD)(sx + ev->x),
+                                            (WORD)(sy + ev->y)));
+                } else if (ch == HTCAPTION && g_dblclk &&
                     (child->minimized || nc_has_max(child)))
                     SendMessageA(child, WM_SYSCOMMAND,
                                  child->minimized ? SC_RESTORE : SC_MAXIMIZE,
@@ -5203,6 +5223,17 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return HTMINBUTTON;
         }
         int frame = ween_frame_width(wnd);
+        /* The icon of a child is the button of its system menu. A window
+         * of its own keeps its icon as a part of the caption: its system
+         * menu is the window system's, which this library does not draw. */
+        if (wnd->parent && wnd->icon && (wnd->style & WS_SYSMENU) &&
+            !(wnd->ex_style & WS_EX_TOOLWINDOW)) {
+            int side = ween_ncm(16);
+            int ix = frame + ween_ncm(2);
+            int iy = frame + (ween_caption_height(wnd) - side) / 2;
+            if (x >= ix && x < ix + side && y >= iy && y < iy + side)
+                return HTSYSMENU;
+        }
         if ((wnd->style & WS_THICKFRAME) && !wnd->maximized &&
             !wnd->minimized) {
             /* the sizing border, corners first; a maximised window has

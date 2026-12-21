@@ -1660,6 +1660,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define HTNOWHERE 0
 #define HTCLIENT 1
 #define HTCAPTION 2
+#define HTSYSMENU 3
 #define HTMENU 5
 #define HTLEFT 10
 #define HTRIGHT 11
@@ -1688,6 +1689,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define SC_PREVWINDOW 0xF050
 #define SC_MAXIMIZE 0xF030
 #define SC_CLOSE 0xF060
+#define SC_MOUSEMENU 0xF090
 #define SC_CONTEXTHELP 0xF180
 #define SC_RESTORE 0xF120
 

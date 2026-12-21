@@ -29,6 +29,7 @@ static int g_least; /* the least width the document allows, 0: the default */
 static int g_presses, g_press_x, g_press_y;
 static int g_closes;
 static int g_menus, g_menu_x, g_menu_y;
+static int g_icon_menus;
 
 static LRESULT CALLBACK doc_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -44,6 +45,10 @@ static LRESULT CALLBACK doc_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_CLOSE) {
         g_closes++;
+        return 0;
+    }
+    if (msg == WM_SYSCOMMAND && (wp & 0xfff0) == SC_MOUSEMENU) {
+        g_icon_menus++;
         return 0;
     }
     if (msg == WM_CONTEXTMENU) {
@@ -302,6 +307,16 @@ int main(void)
     key(VK_ESCAPE);
     SendMessageA(doc, WM_SYSCOMMAND, SC_SIZE, 0);
     CHECK(doc->h == H + 9, "Escape drops the size");
+    pump();
+    MoveWindow(doc, X, Y, W, H, TRUE);
+
+    /* keys posted before the move are read by it, as Windows reads them */
+    PostMessageA(doc, WM_KEYDOWN, VK_RIGHT, 0);
+    PostMessageA(doc, WM_KEYDOWN, VK_DOWN, 0);
+    PostMessageA(doc, WM_KEYDOWN, VK_RETURN, 0);
+    SendMessageA(doc, WM_SYSCOMMAND, SC_MOVE, 0);
+    CHECK(doc->x == X + 9 && doc->y == Y + 9,
+          "SC_MOVE takes the arrows posted to the queue");
     pump();
     MoveWindow(doc, X, Y, W, H, TRUE);
 
@@ -577,6 +592,41 @@ int main(void)
             CHECK(g_menus == 1 && g_menu_x == wr.left + 100 &&
                       g_menu_y == wr.top + 10 && g_presses == 0,
                   "the right button on its caption asks it for a context menu");
+        }
+        {
+            /* the icon of a child is the button of its system menu: a press
+             * asks the window for the menu, two presses to close */
+            static BYTE andb[4 * 4 / 8 + 4], xorb[4 * 4 * 4];
+            HICON icon = CreateIcon(NULL, 4, 4, 1, 32, andb, xorb);
+            RECT fw;
+            int ix, iy;
+            GetWindowRect(far, &fw);
+            CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                               MAKELPARAM(wr.left + 10, wr.top + 12)) ==
+                      HTCAPTION,
+                  "without an icon the start of the caption is HTCAPTION");
+            SendMessageA(edged, WM_SETICON, ICON_SMALL, (LPARAM)icon);
+            CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                               MAKELPARAM(wr.left + 10, wr.top + 12)) ==
+                      HTSYSMENU,
+                  "the icon of a child is HTSYSMENU");
+            CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                               MAKELPARAM(wr.left + 30, wr.top + 12)) ==
+                      HTCAPTION,
+                  "the caption after it HTCAPTION");
+            ix = wr.left - fw.left + 10;
+            iy = wr.top - fw.top + 12;
+            g_icon_menus = g_closes = 0;
+            mouse(WEEN_EV_MOUSE_DOWN, ix, iy);
+            mouse(WEEN_EV_MOUSE_UP, ix, iy);
+            pump();
+            CHECK(g_icon_menus == 1 && g_closes == 0,
+                  "a press on the icon sends SC_MOUSEMENU");
+            mouse(WEEN_EV_MOUSE_DOWN, ix, iy);
+            mouse(WEEN_EV_MOUSE_UP, ix, iy);
+            pump();
+            CHECK(g_closes == 1, "a second press at once sends WM_CLOSE");
+            SendMessageA(edged, WM_SETICON, ICON_SMALL, 0);
         }
         /* maximised, the edge is out of sight with the frame */
         ShowWindow(edged, SW_MAXIMIZE);
