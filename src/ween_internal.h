@@ -454,6 +454,7 @@ int ween_menu_key(HWND top, unsigned vk, unsigned ch); /* Alt / Alt+letter */
 /* The menu bar's own keys -- Alt, F10, Alt+letter, and the arrows once it is
  * armed -- answered for any window rather than only inside IsDialogMessage. */
 int ween_menu_keydown(HWND wnd, unsigned vk, LPARAM lp);
+int ween_menu_keyup(HWND wnd, unsigned vk);
 int ween_menu_count(HMENU menu);
 ween_menuitem *ween_menu_item(HMENU menu, int i);
 void ween_menu_layout_bar(HMENU menu, const ween_strike *f, int width);
@@ -879,6 +880,8 @@ typedef enum {
     WEEN_EV_MOUSE_UP,
     WEEN_EV_MOUSE_MOVE,
     WEEN_EV_KEY,   /* vk: translated virtual-key code */
+    WEEN_EV_KEY_UP, /* vk: the key was let go. Not sent for the releases a
+                     * held key repeats with. */
     WEEN_EV_WHEEL,  /* button: +1 away from the user, -1 toward */
     WEEN_EV_RESIZE, /* x, y: the window's new size; the window is also to be
                      * shown again whole, as after WEEN_EV_EXPOSE: a backend

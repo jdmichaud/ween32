@@ -210,6 +210,7 @@ typedef struct {
 
 enum {
     X_KeyPress = 2,
+    X_KeyRelease = 3,
     X_ButtonPress = 4,
     X_ButtonRelease = 5,
     X_MotionNotify = 6,
@@ -229,6 +230,7 @@ enum {
 #define X_ButtonReleaseMask (1L << 3)
 #define X_PointerMotionMask (1L << 6)
 #define X_KeyPressMask (1L << 0)
+#define X_KeyReleaseMask (1L << 1)
 #define X_StructureNotifyMask (1L << 17)
 #define X_ZPixmap 2
 #define X_CWBitGravity (1L << 4)
@@ -282,6 +284,7 @@ extern int XFreeCursor(XDisplay *, unsigned long);
 extern int XFillRectangle(XDisplay *, XWindow, XGC *, int, int, unsigned,
                           unsigned);
 extern int XNextEvent(XDisplay *, XEvent *);
+extern int XPeekEvent(XDisplay *, XEvent *);
 extern int XPending(XDisplay *);
 extern int XConnectionNumber(XDisplay *);
 extern int XCheckTypedWindowEvent(XDisplay *, XWindow, int, XEvent *);
@@ -430,7 +433,8 @@ static void *x11_open(int x, int y, int w, int h, const char *title,
 
     XSelectInput(dpy, win,
                  X_ExposureMask | X_ButtonPressMask | X_ButtonReleaseMask |
-                     X_PointerMotionMask | X_KeyPressMask | X_StructureNotifyMask);
+                     X_PointerMotionMask | X_KeyPressMask | X_KeyReleaseMask |
+                     X_StructureNotifyMask);
     XAtom wm_delete = XInternAtom(dpy, "WM_DELETE_WINDOW", 0);
     XSetWMProtocols(dpy, win, &wm_delete, 1);
     /* Not mapped here: x11_show does that, once the core has said whether
@@ -974,6 +978,28 @@ static ween_event x11_next_event(void *win, int timeout_ms)
                 out.ch = '\b';
             else if (vk == VK_TAB)
                 out.ch = '\t';
+            return out;
+        }
+        case X_KeyRelease: {
+            /* A held key repeats as a release and a press at the same
+             * moment: that release is not the key being let go, and the
+             * press that follows is reported as any other. */
+            unsigned vk = ween_x11_keysym_to_vk(XLookupKeysym(b, 0));
+            if (XPending(g_dpy)) {
+                XEvent next;
+                XPeekEvent(g_dpy, &next);
+                if (next.type == X_KeyPress &&
+                    next.xbutton.time == b->time &&
+                    next.xbutton.button == b->button)
+                    continue;
+            }
+            if (!vk)
+                continue;
+            out.kind = WEEN_EV_KEY_UP;
+            out.vk = vk;
+            out.shift = (b->state & 1) != 0;
+            out.alt = (b->state & (1 << 3)) != 0;
+            out.ctrl = (b->state & (1 << 2)) != 0;
             return out;
         }
         case X_ClientMessage:

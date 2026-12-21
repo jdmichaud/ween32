@@ -135,6 +135,10 @@ static void inject_script(const char *script)
             ev.alt = kind == 'a';
             ev.vk = (unsigned)strtol(p + 2, (char **)&p, 10);
             ween_headless_inject(ev);
+            /* a press is the key going down and coming up: Alt alone asks
+             * for the menu bar when it is let go */
+            ev.kind = WEEN_EV_KEY_UP;
+            ween_headless_inject(ev);
         } else if (kind == 't' && p[1] == ':') {
             for (p += 2; *p && *p != ' '; p++) {
                 unsigned ch = (unsigned char)*p;

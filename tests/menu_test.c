@@ -428,7 +428,32 @@ int main(void)
         msg.hwnd = w;
         msg.message = WM_KEYDOWN;
         msg.wParam = VK_MENU;
-        CHECK(IsDialogMessageA(w, &msg), "Alt is taken by the menu bar");
+        /* The press alone starts nothing: Alt may be held for another key.
+         * The release, which a message loop dispatches to the window, is
+         * what asks for the bar. */
+        CHECK(!IsDialogMessageA(w, &msg) && !ween_menu_armed(),
+              "Alt going down is not taken by the menu bar");
+        DefWindowProcA(w, WM_KEYUP, VK_MENU, 0);
+        CHECK(ween_menu_armed(), "Alt let go is taken by the menu bar");
+        DefWindowProcA(w, WM_KEYDOWN, VK_MENU, 0);
+        CHECK(!ween_menu_armed(), "and Alt again puts the bar away at once");
+        DefWindowProcA(w, WM_KEYUP, VK_MENU, 0);
+        CHECK(!ween_menu_armed(), "its release does not bring it back");
+
+        /* Alt held over another key is that key's: nothing is armed when
+         * Alt comes up. The press of the other key leaves the queue of
+         * messages in between, which is what says Alt was not alone. */
+        DefWindowProcA(w, WM_KEYDOWN, VK_MENU, 0);
+        {
+            MSG taken;
+            PostMessageA(w, WM_KEYDOWN, VK_RETURN, 1L << 29);
+            while (PeekMessageA(&taken, NULL, WM_KEYDOWN, WM_KEYDOWN,
+                                PM_REMOVE))
+                ;
+        }
+        DefWindowProcA(w, WM_KEYUP, VK_MENU, 0);
+        CHECK(!ween_menu_armed(),
+              "Alt let go after Alt and Enter arms nothing");
     }
 
     /* And a program that never calls IsDialogMessage -- Notepad does not,
@@ -462,7 +487,10 @@ int main(void)
          * escaped from. */
         CHECK(!ween_menu_armed(), "the bar is not armed to begin with");
         DefWindowProcA(w, WM_KEYDOWN, VK_MENU, 0);
-        CHECK(ween_menu_armed(), "Alt alone arms it, through DefWindowProc");
+        CHECK(!ween_menu_armed(), "Alt going down arms nothing yet");
+        DefWindowProcA(w, WM_KEYUP, VK_MENU, 0);
+        CHECK(ween_menu_armed(),
+              "Alt pressed and let go arms it, through DefWindowProc");
         {
             ween_event k;
             memset(&k, 0, sizeof(k));
@@ -498,6 +526,7 @@ int main(void)
         g_menuselect_seen = 0;
         /* Alt, then Down: the bar title lights before the popup opens */
         DefWindowProcA(w, WM_KEYDOWN, VK_MENU, 0);
+        DefWindowProcA(w, WM_KEYUP, VK_MENU, 0);
         SendMessageA(w, WM_KEYDOWN, VK_DOWN, 0);
         CHECK(HIWORD(g_menuselect_wp) & MF_POPUP,
               "a highlighted bar title is reported with MF_POPUP");

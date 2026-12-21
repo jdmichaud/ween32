@@ -4765,6 +4765,13 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
                  (LPARAM)(ev->ch << 16) | 1 |
                      (ev->alt ? (1L << 29) : 0));
         break;
+    case WEEN_EV_KEY_UP:
+        /* Bits 30 and 31 say the key was down and is going up, as win32 has
+         * them; Alt is no longer held once it is the key let go. */
+        post_msg(g_focus ? g_focus : (HWND)top, WM_KEYUP, ev->vk,
+                 (LPARAM)(1 | (1L << 30) | (1UL << 31) |
+                          (ev->alt && ev->vk != VK_MENU ? (1L << 29) : 0)));
+        break;
     case WEEN_EV_CLOSE:
         post_msg(top, WM_CLOSE, 0, 0);
         break;
@@ -4860,6 +4867,32 @@ static void narrow_msg(LPMSG msg)
         msg->wParam = ween_narrow_char((unsigned)msg->wParam & 0xffff);
 }
 
+/* Alt pressed and let go with nothing in between asks for the menu bar; Alt
+ * held over another key or a click does not: Alt and Enter is a key of the
+ * program, not the menu followed by Enter.
+ *
+ * Set when the press of Alt reaches DefWindowProc, which is where a program
+ * that wants no part of it sends it. Cleared as any press of a key or of a
+ * mouse button leaves the queue, whoever takes it: a loop of the program's
+ * own that swallows the press of Alt -- a menu it runs itself, which Alt
+ * puts away -- leaves this clear, and the release then asks for nothing. */
+static int g_alt_alone;
+
+static void alt_alone_retrieved(const MSG *msg)
+{
+    switch (msg->message) {
+    case WM_KEYDOWN:
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_NCLBUTTONDOWN:
+        g_alt_alone = 0;
+        break;
+    default:
+        break;
+    }
+}
+
 BOOL GetMessageA(LPMSG msg, HWND wnd, UINT min, UINT max)
 {
     BOOL r = ween_get_message(msg, wnd, min, max);
@@ -4901,6 +4934,7 @@ BOOL ween_get_message(LPMSG msg, HWND wnd, UINT min, UINT max)
             g_ctrl_down = (g_qmods[at] & 2) != 0;
             g_alt_down = (g_qmods[at] & 4) != 0;
             g_locks = g_qmods[at] & (LOCK_CAPS | LOCK_NUM | LOCK_SCROLL);
+            alt_alone_retrieved(msg);
             return TRUE;
         }
         if (g_quit) {
@@ -4972,6 +5006,7 @@ static int queue_take(MSG *msg, HWND wnd, UINT min, UINT max, int remove)
             g_ctrl_down = (g_qmods[i] & 2) != 0;
             g_alt_down = (g_qmods[i] & 4) != 0;
             g_locks = g_qmods[i] & (LOCK_CAPS | LOCK_NUM | LOCK_SCROLL);
+            alt_alone_retrieved(msg);
         }
         for (int j = i, k = (i + 1) % g_qcap; k != g_qtail;
              j = k, k = (k + 1) % g_qcap) {
@@ -5067,7 +5102,16 @@ int ween_menu_keydown(HWND wnd, unsigned vk, LPARAM lp)
     unsigned key = ch ? ch : vk;
     if (!top)
         return 0;
-    if (vk == VK_MENU || vk == VK_F10)
+    if (vk == VK_MENU) {
+        /* A bar already armed is put away at once, as on Windows. Otherwise
+         * the press only starts the wait: the release asks for the bar, if
+         * nothing else was pressed meanwhile (ween_menu_keyup). */
+        if (ween_menu_armed())
+            return SendMessageA(top, WM_SYSCOMMAND, SC_KEYMENU, 0) == 0;
+        g_alt_alone = 1;
+        return 0;
+    }
+    if (vk == VK_F10)
         return SendMessageA(top, WM_SYSCOMMAND, SC_KEYMENU, 0) == 0;
     if (!alt && ween_menu_armed()) {
         if (ween_menu_armed_key(top, vk))
@@ -5078,6 +5122,18 @@ int ween_menu_keydown(HWND wnd, unsigned vk, LPARAM lp)
     if (alt)
         return SendMessageA(top, WM_SYSCOMMAND, SC_KEYMENU, (LPARAM)key) == 0;
     return 0;
+}
+
+/* The release of a key, for the menu bar: Alt let go with nothing pressed
+ * since it went down asks for the bar, as DefWindowProc does on Windows with
+ * WM_SYSKEYUP. Answers 1 when the menus took it. */
+int ween_menu_keyup(HWND wnd, unsigned vk)
+{
+    HWND top = ween_top_level(wnd);
+    if (vk != VK_MENU || !g_alt_alone || !top)
+        return 0;
+    g_alt_alone = 0;
+    return SendMessageA(top, WM_SYSCOMMAND, SC_KEYMENU, 0) == 0;
 }
 
 /* The brush a scroll bar's track is filled with when its parent does not
@@ -5109,6 +5165,9 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
          * them and the key goes on as before. */
         if (ween_menu_keydown(wnd, (unsigned)wp, lp))
             return 0;
+        return 0;
+    case WM_KEYUP:
+        ween_menu_keyup(wnd, (unsigned)wp);
         return 0;
     case WM_TIMER:
         /* The repeat behind a held scroll-bar arrow. Windows runs this on a
