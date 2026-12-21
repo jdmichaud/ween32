@@ -353,6 +353,144 @@ int main(void)
         DestroyWindow(second);
     }
 
+    /* ---- 4.3: maximised, an icon, and back ------------------------------ */
+    {
+        RECT pr, cr;
+        int frame_w = GetSystemMetrics(SM_CXFRAME);
+        int cap = GetSystemMetrics(SM_CYCAPTION);
+        MoveWindow(doc, X, Y, W, H, TRUE);
+        GetClientRect(frame, &pr);
+
+        SendMessageA(doc, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+        GetClientRect(doc, &cr);
+        CHECK(IsZoomed(doc) && cr.right == pr.right && cr.bottom == pr.bottom,
+              "a maximised child has the client area of its parent");
+        CHECK(doc->x == -frame_w && doc->y == -frame_w - cap &&
+                  doc->w == pr.right + 2 * frame_w &&
+                  doc->h == pr.bottom + 2 * frame_w + cap,
+              "its frame and its caption lie outside");
+        ween_flush_paint();
+        CHECK(at(frame, fx + 1, fy + 1) ==
+                      GetSysColorBrush(COLOR_WINDOW)->color &&
+                  at(frame, fx + pr.right - 1, fy + pr.bottom - 1) ==
+                      GetSysColorBrush(COLOR_WINDOW)->color,
+              "it covers the client area from corner to corner");
+        MoveWindow(frame, 0, 0, 700, 500, TRUE);
+        GetClientRect(frame, &pr);
+        GetClientRect(doc, &cr);
+        CHECK(cr.right == pr.right && cr.bottom == pr.bottom,
+              "and follows its parent when that is sized");
+        MoveWindow(frame, 0, 0, 640, 480, TRUE);
+        GetClientRect(frame, &pr);
+
+        ShowWindow(doc, SW_MINIMIZE);
+        CHECK(IsIconic(doc) && !IsZoomed(doc) && doc->w == 160 && doc->h == 24,
+              "an icon is 160 by 24");
+        CHECK(doc->x == 0 && doc->y == pr.bottom - 24,
+              "at the bottom left of its parent");
+        GetClientRect(doc, &cr);
+        CHECK(cr.right == 0 && cr.bottom == 0, "with no client area");
+        ween_flush_paint();
+        CHECK(at(frame, fx + 200, fy + 100) ==
+                  GetSysColorBrush(COLOR_APPWORKSPACE)->color,
+              "the parent shows where it was");
+        ShowWindow(doc, SW_RESTORE);
+        CHECK(IsZoomed(doc) && !IsIconic(doc),
+              "restored, an icon that was maximised is maximised again");
+        SendMessageA(doc, WM_SYSCOMMAND, SC_RESTORE, 0);
+        CHECK(!IsZoomed(doc) && doc->x == X && doc->y == Y && doc->w == W &&
+                  doc->h == H,
+              "restored from maximised it is where it was");
+        SendMessageA(doc, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+        SendMessageA(doc, WM_SYSCOMMAND, SC_RESTORE, 0);
+        CHECK(!IsIconic(doc) && doc->x == X && doc->y == Y && doc->w == W &&
+                  doc->h == H,
+              "and from an icon too");
+
+        /* the buttons of the caption */
+        mouse(WEEN_EV_MOUSE_DOWN, fx + X + W - 14 - 18 - 16, fy + Y + 12);
+        mouse(WEEN_EV_MOUSE_UP, fx + X + W - 14 - 18 - 16, fy + Y + 12);
+        pump();
+        CHECK(IsIconic(doc), "the minimise box makes it an icon");
+        {
+            int iy = fy + pr.bottom - 24 + 12;
+            /* an icon is moved by its caption and has no edge to size */
+            CHECK(SendMessageA(doc, WM_NCHITTEST, 0,
+                               MAKELPARAM(fx + 1, iy)) == HTCAPTION ||
+                      SendMessageA(doc, WM_NCHITTEST, 0,
+                                   MAKELPARAM(fx + 1, iy)) == HTCLIENT,
+                  "an icon has no sizing edge");
+            mouse(WEEN_EV_MOUSE_DOWN, fx + 160 - 3 - 2 - 16 - 2 - 16 - 8, iy);
+            mouse(WEEN_EV_MOUSE_UP, fx + 160 - 3 - 2 - 16 - 2 - 16 - 8, iy);
+            pump();
+            CHECK(!IsIconic(doc) && doc->w == W,
+                  "its first box restores it");
+        }
+        /* twice on the caption: maximised; and an icon back */
+        mouse(WEEN_EV_MOUSE_DOWN, fx + X + 100, fy + Y + 10);
+        mouse(WEEN_EV_MOUSE_UP, fx + X + 100, fy + Y + 10);
+        mouse(WEEN_EV_MOUSE_DOWN, fx + X + 100, fy + Y + 10);
+        mouse(WEEN_EV_MOUSE_UP, fx + X + 100, fy + Y + 10);
+        pump();
+        CHECK(IsZoomed(doc), "a double click on the caption maximises");
+        ShowWindow(doc, SW_RESTORE);
+        ShowWindow(doc, SW_MINIMIZE);
+        {
+            int iy = fy + pr.bottom - 24 + 12;
+            mouse(WEEN_EV_MOUSE_DOWN, fx + 60, iy);
+            mouse(WEEN_EV_MOUSE_UP, fx + 60, iy);
+            mouse(WEEN_EV_MOUSE_DOWN, fx + 60, iy);
+            mouse(WEEN_EV_MOUSE_UP, fx + 60, iy);
+            pump();
+            CHECK(!IsIconic(doc) && doc->x == X && doc->w == W,
+                  "a double click on an icon restores it");
+        }
+        ShowWindow(doc, SW_HIDE);
+    }
+    {
+        /* eight icons in a parent whose client area is 1022 wide: six in
+         * the bottom row, two in the row above (Excel 2000,
+         * p6-icons-8.png) */
+        RECT pr;
+        HWND icon[8];
+        int ok = 1;
+        GetClientRect(frame, &pr);
+        MoveWindow(frame, 0, 0, 640 + 1022 - pr.right, 480, TRUE);
+        GetClientRect(frame, &pr);
+        CHECK(pr.right == 1022, "a parent 1022 wide");
+        for (int i = 0; i < 8; i++) {
+            icon[i] = CreateWindowExA(0, "weendoc", "Book",
+                                      WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS |
+                                          DOC_STYLE,
+                                      10 * i, 10 * i, 200, 150, frame, NULL,
+                                      NULL, NULL);
+            ShowWindow(icon[i], SW_MINIMIZE);
+        }
+        for (int i = 0; i < 8; i++)
+            ok &= icon[i]->x == (i % 6) * 160 &&
+                  icon[i]->y == pr.bottom - 24 * (i / 6 + 1);
+        CHECK(ok, "eight icons: six from the bottom left, two above them");
+        /* one restored leaves its place, which the next icon takes */
+        ShowWindow(icon[1], SW_RESTORE);
+        ShowWindow(icon[1], SW_MINIMIZE);
+        CHECK(icon[1]->x == 160 && icon[1]->y == pr.bottom - 24,
+              "an icon takes the first free place");
+        DestroyWindow(icon[2]);
+        ween_arrange_icons(frame);
+        CHECK(icon[3]->x == 2 * 160 && icon[6]->x == 5 * 160 &&
+                  icon[6]->y == pr.bottom - 24 && icon[7]->x == 0 &&
+                  icon[7]->y == pr.bottom - 48,
+              "arranged, the icons close the gap in their order");
+        /* the parent made lower: the icons stay at its bottom */
+        MoveWindow(frame, 0, 0, frame->w, 400, TRUE);
+        GetClientRect(frame, &pr);
+        CHECK(icon[0]->y == pr.bottom - 24 && icon[7]->y == pr.bottom - 48,
+              "and follow the bottom of their parent");
+        for (int i = 0; i < 8; i++)
+            if (i != 2)
+                DestroyWindow(icon[i]);
+    }
+
     free(want);
     DestroyWindow(frame);
     DestroyWindow(alone);

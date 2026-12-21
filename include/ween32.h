@@ -1673,6 +1673,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define SW_SHOWNOACTIVATE 4
 #define SW_SHOW 5
 #define SW_SHOWNA 8
+#define SW_SHOWMINNOACTIVE 7
 #define SW_MINIMIZE 6
 #define SW_SHOWMINIMIZED 2
 #define SW_SHOWMAXIMIZED 3
@@ -3054,9 +3055,10 @@ BOOL IsWindow(HWND wnd);
 BOOL IsWindowVisible(HWND wnd);
 /* Whether it is an icon or filling the screen. A program asks before saving
  * its window position, since the position of a minimised window is not the
- * one to come back to. There is no minimising here -- the window manager's
- * business, and the library never asks for it -- so IsIconic answers FALSE
- * and means it. */
+ * one to come back to. A window of its own is never minimised here -- the
+ * window manager's business, and the library never asks for it -- so
+ * IsIconic answers FALSE for it and means it. A child with a caption can be
+ * an icon in its parent, and maximised in it. */
 int GetWindowTextLengthA(HWND wnd);
 /* A message the system gives a name rather than a number: everyone who asks
  * for the same name is given the same message, which is how two programs --
@@ -3162,6 +3164,11 @@ BOOL TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved,
 #define SM_CYFRAME 33
 #define SM_CXMINTRACK 34
 #define SM_CYMINTRACK 35
+/* the size of a child shown as an icon, and the grid the icons stand on */
+#define SM_CXMINSPACING 47
+#define SM_CYMINSPACING 48
+#define SM_CXMINIMIZED 57
+#define SM_CYMINIMIZED 58
 #define SM_CXMAXIMIZED 61
 #define SM_CYMAXIMIZED 62
 /* The whole command line as one string, program name first, the way win32

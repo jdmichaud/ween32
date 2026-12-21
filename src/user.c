@@ -414,8 +414,10 @@ static int has_flat_border(const struct ween_wnd *w)
 /* A window with a sizing border has a wider frame than a fixed one. */
 int ween_frame_width(const struct ween_wnd *w)
 {
-    return ween_ncm((w->style & WS_THICKFRAME) ? WEEN_NC_SIZEFRAME
-                                               : WEEN_NC_FRAME);
+    /* an icon has the frame of a window that cannot be sized */
+    return ween_ncm((w->style & WS_THICKFRAME) && !w->minimized
+                        ? WEEN_NC_SIZEFRAME
+                        : WEEN_NC_FRAME);
 }
 
 /* How tall this window's caption is. A tool window -- a palette floating over
@@ -712,6 +714,14 @@ int GetSystemMetrics(int index)
         return ween_ncm(WEEN_NC_SIZEFRAME);
     /* the smallest a frame can be dragged to: 112 by a caption and its
      * sizing frame, the values of Windows 2000 at 96 dpi */
+    /* a child as an icon: a caption of 18 in a frame of 3, 160 wide (Excel
+     * 2000's workbook windows, measured) */
+    case SM_CXMINIMIZED:
+    case SM_CXMINSPACING:
+        return ween_ncm(160);
+    case SM_CYMINIMIZED:
+    case SM_CYMINSPACING:
+        return ween_ncm(WEEN_NC_CAPTION) - 1 + 2 * ween_ncm(WEEN_NC_FRAME);
     case SM_CXMINTRACK:
         return ween_ncm(112);
     case SM_CYMINTRACK:
@@ -806,9 +816,10 @@ BOOL GetClientRect(HWND wnd, LPRECT rect)
         rect->right -= ween_scroll_metric();
     if (ween_wnd_sb_shown(wnd, 0))
         rect->bottom -= ween_scroll_metric();
-    if (rect->right < 0)
+    /* an icon is a caption and nothing under it */
+    if (rect->right < 0 || wnd->minimized)
         rect->right = 0;
-    if (rect->bottom < 0)
+    if (rect->bottom < 0 || wnd->minimized)
         rect->bottom = 0;
     return TRUE;
 }
@@ -1234,8 +1245,180 @@ static void reap_windows(void)
  * its sizing frame lies just outside, off the screen, so that its caption
  * starts at the top of the work area. A backend that cannot put a window
  * partly off the screen gets it filling the screen, frame and all. */
+/* ---- a child maximised, or shown as an icon, in its parent -------------- */
+
+static void child_tell_size(struct ween_wnd *child)
+{
+    RECT cr;
+    GetClientRect(child, &cr);
+    SendMessageA(child, WM_SIZE,
+                 child->maximized ? SIZE_MAXIMIZED
+                 : child->minimized ? SIZE_MINIMIZED
+                                    : SIZE_RESTORED,
+                 MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
+}
+
+/* A maximised child covers the client area of its parent with its own: its
+ * frame and its caption lie outside, where the parent clips them. */
+static void child_fit(struct ween_wnd *child)
+{
+    RECT pr;
+    int frame = ween_has_caption(child) ? ween_frame_width(child) : 0;
+    int cap = ween_has_caption(child) ? ween_caption_height(child) : 0;
+    GetClientRect(child->parent, &pr);
+    MoveWindow(child, -frame, -frame - cap, pr.right + 2 * frame,
+               pr.bottom + 2 * frame + cap, TRUE);
+}
+
+/* Where icon number `slot` of a parent stands: the icons fill the bottom
+ * row from the left, then the row above it. */
+static void icon_slot(struct ween_wnd *parent, int slot, int *x, int *y)
+{
+    RECT pr;
+    int cx = GetSystemMetrics(SM_CXMINSPACING);
+    int cy = GetSystemMetrics(SM_CYMINSPACING);
+    int per_row;
+    GetClientRect(parent, &pr);
+    per_row = pr.right / cx > 0 ? pr.right / cx : 1;
+    *x = slot % per_row * cx;
+    *y = pr.bottom - (slot / per_row + 1) * cy;
+}
+
+/* The first slot no other icon of the parent stands on. */
+static int icon_free_slot(struct ween_wnd *child)
+{
+    for (int slot = 0;; slot++) {
+        int x, y, taken = 0;
+        icon_slot(child->parent, slot, &x, &y);
+        for (struct ween_wnd *s = child->parent->first_child; s;
+             s = s->next_sibling)
+            taken |= s != child && s->minimized && s->x == x && s->y == y;
+        if (!taken)
+            return slot;
+    }
+}
+
+/* Puts the icons of `parent` back on their grid, without a gap, in the
+ * order they stand in: by row from the bottom, then from the left. */
+void ween_arrange_icons(struct ween_wnd *parent)
+{
+    int slot = 0;
+    for (;;) {
+        struct ween_wnd *next = NULL;
+        for (struct ween_wnd *s = parent->first_child; s; s = s->next_sibling) {
+            if (!s->minimized || s->icon_placed)
+                continue;
+            if (!next || s->y > next->y || (s->y == next->y && s->x < next->x))
+                next = s;
+        }
+        if (!next)
+            break;
+        next->icon_placed = 1;
+        next->icon_slot = slot++;
+    }
+    for (struct ween_wnd *s = parent->first_child; s; s = s->next_sibling) {
+        int x, y;
+        if (!s->minimized)
+            continue;
+        s->icon_placed = 0;
+        icon_slot(parent, s->icon_slot, &x, &y);
+        if (x != s->x || y != s->y) {
+            InvalidateRect(s, NULL, TRUE);
+            MoveWindow(s, x, y, s->w, s->h, TRUE);
+        }
+    }
+}
+
+/* The client area of `wnd` changed: its maximised children follow it, and
+ * its icons stay at its bottom. */
+static void children_follow(struct ween_wnd *wnd)
+{
+    int icons = 0;
+    for (struct ween_wnd *c = wnd->first_child; c;) {
+        struct ween_wnd *next = c->next_sibling;
+        if (c->maximized)
+            child_fit(c);
+        icons |= c->minimized;
+        c = next;
+    }
+    if (icons)
+        ween_arrange_icons(wnd);
+}
+
+static void child_maximize(struct ween_wnd *child)
+{
+    if (child->maximized)
+        return;
+    if (!child->minimized) {
+        RECT r = { child->x, child->y, child->x + child->w,
+                   child->y + child->h };
+        child->restore_rect = r;
+    }
+    InvalidateRect(child, NULL, TRUE);
+    child->minimized = 0;
+    child->maximized = 1;
+    {
+        int w = child->w, h = child->h;
+        child_fit(child);
+        if (child->w == w && child->h == h)
+            child_tell_size(child);
+    }
+    ween_damage_all(child);
+}
+
+static void child_minimize(struct ween_wnd *child)
+{
+    int x, y;
+    if (child->minimized)
+        return;
+    if (!child->maximized) {
+        RECT r = { child->x, child->y, child->x + child->w,
+                   child->y + child->h };
+        child->restore_rect = r;
+    }
+    InvalidateRect(child, NULL, TRUE);
+    child->max_before_min = child->maximized;
+    child->maximized = 0;
+    child->minimized = 1;
+    icon_slot(child->parent, icon_free_slot(child), &x, &y);
+    MoveWindow(child, x, y, GetSystemMetrics(SM_CXMINIMIZED),
+               GetSystemMetrics(SM_CYMINIMIZED), TRUE);
+    ween_damage_all(child);
+}
+
+static void child_restore(struct ween_wnd *child)
+{
+    RECT r = child->restore_rect;
+    if (!child->minimized && !child->maximized)
+        return;
+    InvalidateRect(child, NULL, TRUE);
+    if (child->minimized && child->max_before_min) {
+        child->minimized = 0;
+        child->maximized = 1;
+        child_fit(child);
+    } else {
+        child->minimized = 0;
+        child->maximized = 0;
+        MoveWindow(child, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                   TRUE);
+    }
+    ween_damage_all(child);
+}
+
+void ween_minimize(struct ween_wnd *wnd)
+{
+    /* a window of its own is minimised by the window system, which this
+     * library does not ask */
+    if (wnd && wnd->parent)
+        child_minimize(wnd);
+}
+
 void ween_maximize(struct ween_wnd *wnd)
 {
+    if (wnd && wnd->parent) {
+        child_maximize(wnd);
+        return;
+    }
     if (!wnd || wnd->parent || wnd->maximized)
         return;
     RECT r, work;
@@ -1268,6 +1451,10 @@ void ween_maximize(struct ween_wnd *wnd)
 
 void ween_restore(struct ween_wnd *wnd)
 {
+    if (wnd && wnd->parent) {
+        child_restore(wnd);
+        return;
+    }
     if (!wnd || wnd->parent || !wnd->maximized)
         return;
     RECT r = wnd->restore_rect;
@@ -1291,6 +1478,17 @@ BOOL ShowWindow(HWND wnd, int cmd)
         ween_maximize(wnd);
     else if (cmd == SW_RESTORE && !wnd->parent)
         ween_restore(wnd);
+    /* a child with a caption: maximised in its parent, shown as an icon in
+     * it, or put back where it was */
+    else if (wnd->parent && ween_has_caption(wnd)) {
+        if (cmd == SW_SHOWMAXIMIZED)
+            ween_maximize(wnd);
+        else if (cmd == SW_MINIMIZE || cmd == SW_SHOWMINIMIZED ||
+                 cmd == SW_SHOWMINNOACTIVE)
+            ween_minimize(wnd);
+        else if (cmd == SW_RESTORE || cmd == SW_SHOWNORMAL)
+            ween_restore(wnd);
+    }
     wnd->visible = cmd != SW_HIDE;
     /* WS_VISIBLE follows, as in win32: a style read with GetWindowLong and
      * written back with a bit changed must not hide a window that shows. */
@@ -1415,10 +1613,8 @@ BOOL MoveWindow(HWND wnd, int x, int y, int w, int h, BOOL repaint)
          * A control that lays its own contents out — which is the usual way
          * to write one — otherwise never hears that it grew. */
         if (moved) {
-            RECT cr;
-            GetClientRect(wnd, &cr);
-            SendMessageA(wnd, WM_SIZE, SIZE_RESTORED,
-                         MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
+            child_tell_size(wnd);
+            children_follow(wnd);
         }
     }
     if (repaint)
@@ -1577,9 +1773,12 @@ BOOL SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy,
         GetClientRect(wnd, &cr);
         if (wnd->frame_stale && same_size &&
             (cr.right != wnd->told_w || cr.bottom != wnd->told_h))
+        {
             SendMessageA(wnd, WM_SIZE,
                          wnd->maximized ? SIZE_MAXIMIZED : SIZE_RESTORED,
                          MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
+            children_follow(wnd);
+        }
         wnd->frame_stale = 0;
         if (!(flags & SWP_NOREDRAW))
             ween_damage_all(wnd);
@@ -1936,8 +2135,8 @@ UINT RegisterWindowMessageA(LPCSTR name)
  * lose the position instead. */
 BOOL IsIconic(HWND wnd)
 {
-    (void)wnd;
-    return FALSE;
+    /* a child can be one, in its parent */
+    return wnd && wnd->minimized ? TRUE : FALSE;
 }
 
 /* Maximised, though, the library does know: a window filling the screen is
@@ -3643,6 +3842,7 @@ static void resize_top(struct ween_wnd *top, int w, int h)
     GetClientRect(top, &cr);
     SendMessageA(top, WM_SIZE, top->maximized ? SIZE_MAXIMIZED : SIZE_RESTORED,
                  MAKELPARAM((WORD)cr.right, (WORD)cr.bottom));
+    children_follow(top);
     ween_damage_all(top);
 }
 
@@ -3838,7 +4038,8 @@ static void nc_track_button(struct ween_wnd *top, int which)
             ween_flush_paint();
             if (acted)
                 SendMessageA(top, WM_SYSCOMMAND,
-                             which != 1 ? SC_MINIMIZE
+                             which != 1 ? (top->minimized ? SC_RESTORE
+                                                          : SC_MINIMIZE)
                              : nc_has_help(top)
                                  ? SC_CONTEXTHELP
                                  : top->maximized ? SC_RESTORE : SC_MAXIMIZE,
@@ -4398,7 +4599,14 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
                                  SWP_NOMOVE | SWP_NOSIZE);
             if (child != top && ween_has_caption(child) && ch != HTCLIENT) {
                 /* the frame of a child: its own to track, inside its parent */
-                if (ch == HTCAPTION && !child->maximized)
+                /* twice on the caption: an icon goes back to what it was, a
+                 * window with a maximise box is maximised */
+                if (ch == HTCAPTION && g_dblclk &&
+                    (child->minimized || nc_has_max(child)))
+                    SendMessageA(child, WM_SYSCOMMAND,
+                                 child->minimized ? SC_RESTORE : SC_MAXIMIZE,
+                                 0);
+                else if (ch == HTCAPTION && !child->maximized)
                     child_drag(child, ev, HTCAPTION);
                 else if (ch == HTCLOSE)
                     nc_track_close(child);
@@ -4933,9 +5141,10 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return HTMINBUTTON;
         }
         int frame = ween_frame_width(wnd);
-        if ((wnd->style & WS_THICKFRAME) && !wnd->maximized) {
+        if ((wnd->style & WS_THICKFRAME) && !wnd->maximized &&
+            !wnd->minimized) {
             /* the sizing border, corners first; a maximised window has
-             * none to pull */
+             * none to pull, nor has an icon */
             int r = x >= wnd->w - frame, l = x < frame;
             int b = y >= wnd->h - frame, t = y < frame;
             if (b && r)
@@ -5144,7 +5353,8 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (nc_has_min(wnd)) {
                 c = nc_button_rect(wnd, 2);
                 DrawFrameControl(&dc, &c, DFC_CAPTION,
-                                 DFCS_CAPTIONMIN |
+                                 (wnd->minimized ? DFCS_CAPTIONRESTORE
+                                                 : DFCS_CAPTIONMIN) |
                                      (wnd->nc_button_pressed == 2 ? DFCS_PUSHED
                                                                   : 0));
             }
@@ -5188,9 +5398,11 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             ween_restore(wnd);
             return 0;
         case SC_MINIMIZE:
-            /* Nothing to minimise into: there is no taskbar, and hiding the
-             * window would strand it. The app hears the command and can do
-             * what it likes with it. */
+            /* Nothing to minimise a window of its own into: there is no
+             * taskbar, and hiding the window would strand it. The app hears
+             * the command and can do what it likes with it. A child becomes
+             * an icon in its parent. */
+            ween_minimize(wnd);
             return 0;
         case SC_CLOSE:
             SendMessageA(wnd, WM_CLOSE, 0, 0);

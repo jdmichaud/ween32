@@ -643,6 +643,11 @@ struct ween_wnd {
        this is remembered and read by nobody but the call that set it. */
     int accepts_files;
     RECT restore_rect;      /* where it goes back to */
+    /* A child shown as an icon in its parent: a caption alone, 160 by 24.
+     * `max_before_min` is whether restoring it maximises it again. */
+    int minimized;
+    int max_before_min;
+    int icon_slot, icon_placed; /* while its parent arranges its icons */
 };
 
 /* Non-client metrics of a WS_CAPTION window at 96 dpi (classic Win2k popup
@@ -834,6 +839,8 @@ int ween_frame_width(const struct ween_wnd *w);
 int ween_caption_height(const struct ween_wnd *w); /* scaled, per style */
 /* Whether the window carries a caption — and so draws WS_BORDER as frame. */
 int ween_has_caption(const struct ween_wnd *w);
+void ween_minimize(struct ween_wnd *wnd);
+void ween_arrange_icons(struct ween_wnd *parent);
 void ween_window_pos(const struct ween_wnd *w, int *x, int *y);
 void ween_nc_insets(const struct ween_wnd *w, int *lead_x, int *lead_y,
                     int *trail);
