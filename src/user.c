@@ -1531,6 +1531,16 @@ BOOL SetWindowPos(HWND wnd, HWND after, int x, int y, int cx, int cy,
      * repaint of the frame. SetWindowLong kept the client size the window
      * last heard of (`told_w`, `told_h`). */
     int same_size = cx == wnd->w && cy == wnd->h;
+    /* A maximised window keeps its frame off the screen, and the backend
+     * was told how wide that frame is. A window that loses its caption
+     * while maximised -- a program going full screen -- has none left to
+     * keep off, and one that gets it back has it again. */
+    if ((flags & SWP_FRAMECHANGED) && !wnd->parent && wnd->maximized &&
+        wnd->backend_win && ween_active_backend &&
+        ween_active_backend->maximize)
+        ween_active_backend->maximize(
+            wnd->backend_win,
+            ween_has_caption(wnd) ? ween_frame_width(wnd) : 0);
     MoveWindow(wnd, x, y, cx, cy, (flags & SWP_NOREDRAW) ? FALSE : TRUE);
     if (flags & SWP_FRAMECHANGED) {
         RECT cr;

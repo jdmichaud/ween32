@@ -65,6 +65,22 @@ static int read_bmp(const char *path, int x, int y, unsigned *rgb)
     return ok;
 }
 
+/* The size of a BMP the backend wrote. */
+static int bmp_size(const char *path, int *w, int *h)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    unsigned char head[54];
+    int ok = fread(head, 1, 54, f) == 54;
+    if (ok) {
+        *w = head[18] | head[19] << 8 | head[20] << 16 | head[21] << 24;
+        *h = head[22] | head[23] << 8 | head[24] << 16 | head[25] << 24;
+    }
+    fclose(f);
+    return ok;
+}
+
 int main(void)
 {
     const char *bmp = "tests/framechange_test.bmp";
@@ -143,6 +159,42 @@ int main(void)
 
     remove(bmp);
     DestroyWindow(wnd);
+
+    /* A maximised window going full screen: without its caption it covers
+     * the screen, and the picture is the whole of it; with the caption
+     * back at its maximised place, the picture is the work area again. */
+    setenv("WEEN32_BMP", bmp, 1);
+    ween_active_backend = ween_backend_headless();
+    HWND full = CreateWindowExA(0, "weenframe", "full", WS_OVERLAPPEDWINDOW,
+                                0, 0, 400, 300, NULL, NULL, NULL, NULL);
+    ShowWindow(full, SW_SHOWMAXIMIZED);
+    RECT max_rect;
+    GetWindowRect(full, &max_rect);
+    style = GetWindowLongA(full, GWL_STYLE);
+    SetWindowLongA(full, GWL_STYLE,
+                   (style & ~(LONG)(WS_CAPTION | WS_THICKFRAME)) | WS_POPUP);
+    SetWindowPos(full, NULL, 0, 0, GetSystemMetrics(SM_CXSCREEN),
+                 GetSystemMetrics(SM_CYSCREEN),
+                 SWP_NOZORDER | SWP_FRAMECHANGED);
+    GetClientRect(full, &r);
+    CHECK(r.right == 1024 && r.bottom == 768,
+          "full screen: the client area is the screen");
+    ween_flush_paint();
+    int bw = 0, bh = 0;
+    CHECK(bmp_size(bmp, &bw, &bh) && bw == 1024 && bh == 768,
+          "and so is the picture");
+    SetWindowLongA(full, GWL_STYLE, style);
+    SetWindowPos(full, NULL, max_rect.left, max_rect.top,
+                 max_rect.right - max_rect.left, max_rect.bottom - max_rect.top,
+                 SWP_NOZORDER | SWP_FRAMECHANGED);
+    GetClientRect(full, &r);
+    CHECK(IsZoomed(full) && r.right == 1024 && r.bottom == 721,
+          "back: maximised, with the client area it had");
+    ween_flush_paint();
+    CHECK(bmp_size(bmp, &bw, &bh) && bw == 1024 && bh == 740,
+          "and the picture is the work area");
+    remove(bmp);
+    DestroyWindow(full);
     if (g_failures)
         printf("%d FAILED\n", g_failures);
     return g_failures != 0;
