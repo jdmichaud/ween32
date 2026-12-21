@@ -1,0 +1,360 @@
+/* A child window with a caption: the window of a document inside the frame
+ * of its program. It has the frame of a top-level window of the same style
+ * and size, drawn where it stands in its parent; it is moved by its caption
+ * and sized by its edges, by the mouse and by the keyboard, inside its
+ * parent and clipped by it; and a press anywhere in it raises it above its
+ * siblings. */
+
+#define _POSIX_C_SOURCE 200112L /* setenv */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../src/ween_internal.h"
+
+static int g_failures = 0;
+
+#define CHECK(cond, name)                                                      \
+    do {                                                                       \
+        if (cond) {                                                            \
+            printf("ok   %s\n", name);                                         \
+        } else {                                                               \
+            printf("FAIL %s\n", name);                                         \
+            g_failures++;                                                      \
+        }                                                                      \
+    } while (0)
+
+static int g_least; /* the least width the document allows, 0: the default */
+static int g_presses, g_press_x, g_press_y;
+static int g_closes;
+
+static LRESULT CALLBACK doc_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_GETMINMAXINFO && g_least) {
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = g_least;
+        return 0;
+    }
+    if (msg == WM_LBUTTONDOWN) {
+        g_presses++;
+        g_press_x = (short)LOWORD(lp);
+        g_press_y = (short)HIWORD(lp);
+        return 0;
+    }
+    if (msg == WM_CLOSE) {
+        g_closes++;
+        return 0;
+    }
+    return DefWindowProcA(w, msg, wp, lp);
+}
+
+static void mouse(ween_ev_kind kind, int x, int y)
+{
+    ween_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = kind;
+    ev.x = x;
+    ev.y = y;
+    ev.button = 1;
+    ween_headless_inject(ev);
+}
+
+static void key(unsigned vk)
+{
+    ween_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = WEEN_EV_KEY;
+    ev.vk = vk;
+    ween_headless_inject(ev);
+}
+
+static void pump(void)
+{
+    MSG msg;
+    while (GetMessageA(&msg, NULL, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    ween_flush_paint();
+}
+
+/* A press at (x, y) of the frame, a move to (x + dx, y + dy), a release. */
+static void drag(int x, int y, int dx, int dy)
+{
+    mouse(WEEN_EV_MOUSE_DOWN, x, y);
+    mouse(WEEN_EV_MOUSE_MOVE, x + dx, y + dy);
+    mouse(WEEN_EV_MOUSE_UP, x + dx, y + dy);
+    pump();
+}
+
+static ween_color at(HWND top, int x, int y)
+{
+    return top->surface.px[y * top->surface.w + x];
+}
+
+#define DOC_STYLE                                                              \
+    (WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+
+int main(void)
+{
+    setenv("WEEN32_DPI", "96", 1);
+    ween_active_backend = ween_backend_headless();
+
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.lpszClassName = "weenframe";
+    wc.hbrBackground = GetSysColorBrush(COLOR_APPWORKSPACE);
+    RegisterClassA(&wc);
+    wc.lpfnWndProc = doc_proc;
+    wc.lpszClassName = "weendoc";
+    wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    RegisterClassA(&wc);
+
+    /* ---- 4.1: the frame of a child is that of a top-level window -------- */
+
+    const int W = 300, H = 200, X = 40, Y = 30;
+    HWND alone = CreateWindowExA(0, "weendoc", "Book1", DOC_STYLE | WS_VISIBLE,
+                                 0, 0, W, H, NULL, NULL, NULL, NULL);
+    ween_flush_paint();
+    ween_color *want = malloc((size_t)W * H * sizeof *want);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            want[y * W + x] = at(alone, x, y);
+    RECT alone_client;
+    GetClientRect(alone, &alone_client);
+    ShowWindow(alone, SW_HIDE);
+
+    HWND frame = CreateWindowExA(0, "weenframe", "frame",
+                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN |
+                                     WS_VISIBLE,
+                                 0, 0, 640, 480, NULL, NULL, NULL, NULL);
+    HWND doc = CreateWindowExA(0, "weendoc", "Book1",
+                               WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS |
+                                   DOC_STYLE,
+                               X, Y, W, H, frame, NULL, NULL, NULL);
+    ween_flush_paint();
+
+    RECT r, fr;
+    POINT origin = { 0, 0 };
+    ClientToScreen(frame, &origin);
+    GetWindowRect(frame, &fr);
+    int fx = origin.x - fr.left, fy = origin.y - fr.top; /* the client in the frame */
+    GetClientRect(doc, &r);
+    CHECK(r.right == alone_client.right && r.bottom == alone_client.bottom,
+          "the client area of a captioned child is that of a top-level window");
+    GetWindowRect(doc, &r);
+    CHECK(r.left == origin.x + X && r.top == origin.y + Y &&
+              r.right - r.left == W && r.bottom - r.top == H,
+          "its window rectangle is where it was put in its parent");
+    {
+        POINT c = { 0, 0 };
+        ClientToScreen(doc, &c);
+        CHECK(c.x == r.left + GetSystemMetrics(SM_CXFRAME) &&
+                  c.y == r.top + GetSystemMetrics(SM_CYFRAME) +
+                             GetSystemMetrics(SM_CYCAPTION),
+              "its client area starts under its frame and caption");
+    }
+    {
+        int differing = 0;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                differing += at(frame, fx + X + x, fy + Y + y) != want[y * W + x];
+        if (differing)
+            printf("     %d pixels differ\n", differing);
+        CHECK(differing == 0,
+              "its pixels are those of a top-level window of its style and size");
+    }
+    {
+        /* the hit test, in the coordinates of the top-level window */
+        int wx = fx + X, wy = fy + Y;
+        CHECK(SendMessageA(doc, WM_NCHITTEST, 0,
+                           MAKELPARAM(wx + 100, wy + 10)) == HTCAPTION,
+              "its caption answers HTCAPTION");
+        CHECK(SendMessageA(doc, WM_NCHITTEST, 0,
+                           MAKELPARAM(wx + W - 14, wy + 12)) == HTCLOSE,
+              "its close box HTCLOSE");
+        CHECK(SendMessageA(doc, WM_NCHITTEST, 0,
+                           MAKELPARAM(wx + W - 1, wy + 100)) == HTRIGHT,
+              "its right edge HTRIGHT");
+        CHECK(SendMessageA(doc, WM_NCHITTEST, 0,
+                           MAKELPARAM(wx + 100, wy + 100)) == HTCLIENT,
+              "its client area HTCLIENT");
+    }
+    {
+        /* without WS_SYSMENU: neither icon nor buttons */
+        HWND bare = CreateWindowExA(0, "weendoc", "Bare",
+                                    WS_CHILD | WS_VISIBLE | WS_CAPTION |
+                                        WS_THICKFRAME,
+                                    360, 30, 200, 100, frame, NULL, NULL, NULL);
+        CHECK(SendMessageA(bare, WM_NCHITTEST, 0,
+                           MAKELPARAM(fx + 360 + 200 - 14, fy + 30 + 12)) ==
+                  HTCAPTION,
+              "without WS_SYSMENU the place of the close box is caption");
+        DestroyWindow(bare);
+    }
+
+    /* ---- 4.2: moved and sized inside the parent ------------------------- */
+
+    int wx = fx + X, wy = fy + Y;
+    mouse(WEEN_EV_MOUSE_MOVE, wx + W - 1, wy + 100);
+    pump();
+    CHECK(ween_headless_cursor(frame->backend_win) == WEEN_CURSOR_SIZEWE,
+          "over its right edge the pointer is the horizontal arrows");
+    mouse(WEEN_EV_MOUSE_MOVE, wx + 1, wy + H - 1);
+    pump();
+    CHECK(ween_headless_cursor(frame->backend_win) == WEEN_CURSOR_SIZENESW,
+          "over its bottom left corner the slanted ones");
+    mouse(WEEN_EV_MOUSE_MOVE, wx + 100, wy + 10);
+    pump();
+    CHECK(ween_headless_cursor(frame->backend_win) == WEEN_CURSOR_ARROW,
+          "over its caption the arrow");
+    g_presses = 0;
+    drag(wx + 100, wy + 10, 50, 20);
+    CHECK(doc->x == X + 50 && doc->y == Y + 20 && doc->w == W && doc->h == H,
+          "a drag of the caption moves the child");
+    CHECK(g_presses == 0, "and is no press in its client area");
+    CHECK(at(frame, fx + X + 2, fy + Y + 2) ==
+              GetSysColorBrush(COLOR_APPWORKSPACE)->color,
+          "the place it left is the parent's again");
+    wx += 50;
+    wy += 20;
+    drag(wx + W - 1, wy + 100, 10, 0);
+    CHECK(doc->w == W + 10 && doc->x == X + 50, "the right edge sizes it");
+    drag(wx, wy + 100, -10, 0);
+    CHECK(doc->w == W + 20 && doc->x == X + 40,
+          "the left edge sizes it and moves its corner");
+    drag(wx + 100, wy, 0, -5);
+    CHECK(doc->h == H + 5 && doc->y == Y + 15, "the top edge");
+    drag(wx + 100, wy - 5 + H + 5 - 1, 0, 7);
+    CHECK(doc->h == H + 12 && doc->y == Y + 15, "the bottom edge");
+    drag(wx - 10, wy - 5, 10, 5);
+    CHECK(doc->x == X + 50 && doc->y == Y + 20 && doc->w == W + 10 &&
+              doc->h == H + 7,
+          "the top left corner both");
+    drag(wx + W + 10 - 1, wy + H + 7 - 1, -10, -7);
+    CHECK(doc->w == W && doc->h == H, "the bottom right corner both");
+
+    drag(wx + W - 1, wy + 100, -1000, 0);
+    CHECK(doc->w == GetSystemMetrics(SM_CXMINTRACK) && doc->x == X + 50,
+          "an edge stops at the smallest size of a frame");
+    g_least = 150;
+    drag(wx + doc->w - 1, wy + 100, 200, 0);
+    drag(wx + doc->w - 1, wy + 100, -1000, 0);
+    CHECK(doc->w == 150, "or at the one WM_GETMINMAXINFO gives");
+    drag(wx, wy + 100, 1000, 0);
+    CHECK(doc->w == 150 && doc->x == X + 50,
+          "and the edge that is not dragged stays where it is");
+    g_least = 0;
+    MoveWindow(doc, X, Y, W, H, TRUE);
+    wx = fx + X;
+    wy = fy + Y;
+
+    /* clipped by the parent: dragged half out, the frame of the parent
+     * keeps its pixels */
+    {
+        ween_flush_paint();
+        ween_color edge = at(frame, 1, 200), cap = at(frame, 320, 10);
+        drag(wx + 100, wy + 10, -200, -100);
+        CHECK(doc->x == X - 200 && doc->y == Y - 100,
+              "a child can be dragged out of its parent");
+        CHECK(at(frame, 1, 200) == edge && at(frame, 320, 10) == cap,
+              "and is clipped by it");
+        MoveWindow(doc, X, Y, W, H, TRUE);
+    }
+
+    /* the keyboard: nine pixels an arrow */
+    key(VK_RIGHT);
+    key(VK_RIGHT);
+    key(VK_RIGHT);
+    key(VK_DOWN);
+    key(VK_DOWN);
+    key(VK_RETURN);
+    SendMessageA(doc, WM_SYSCOMMAND, SC_MOVE, 0);
+    CHECK(doc->x == X + 27 && doc->y == Y + 18,
+          "SC_MOVE: each arrow moves the child nine pixels");
+    key(VK_LEFT);
+    key(VK_ESCAPE);
+    SendMessageA(doc, WM_SYSCOMMAND, SC_MOVE, 0);
+    CHECK(doc->x == X + 27 && doc->y == Y + 18, "Escape puts it back");
+    key(VK_RIGHT);
+    key(VK_RIGHT);
+    key(VK_RIGHT);
+    key(VK_RIGHT);
+    key(VK_RETURN);
+    SendMessageA(doc, WM_SYSCOMMAND, SC_SIZE, 0);
+    CHECK(doc->w == W + 27 && doc->x == X + 27,
+          "SC_SIZE: the first arrow chooses the edge, the next ones move it");
+    key(VK_UP);
+    key(VK_UP);
+    key(VK_RETURN);
+    SendMessageA(doc, WM_SYSCOMMAND, SC_SIZE, 0);
+    CHECK(doc->h == H + 9 && doc->y == Y + 18 - 9, "the top edge for Up");
+    key(VK_DOWN);
+    key(VK_DOWN);
+    key(VK_ESCAPE);
+    SendMessageA(doc, WM_SYSCOMMAND, SC_SIZE, 0);
+    CHECK(doc->h == H + 9, "Escape drops the size");
+    pump();
+    MoveWindow(doc, X, Y, W, H, TRUE);
+
+    /* the close box asks the child through its system command */
+    mouse(WEEN_EV_MOUSE_DOWN, wx + W - 14, wy + 12);
+    mouse(WEEN_EV_MOUSE_UP, wx + W - 14, wy + 12);
+    pump();
+    CHECK(g_closes == 1, "the close box of a child sends it WM_CLOSE");
+
+    /* two that overlap: a press raises the one behind */
+    {
+        HWND second = CreateWindowExA(0, "weendoc", "Book2",
+                                      WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS |
+                                          DOC_STYLE,
+                                      X + 150, Y + 80, W, H, frame, NULL, NULL,
+                                      NULL);
+        HWND inner = CreateWindowExA(0, "BUTTON", "in",
+                                     WS_CHILD | WS_VISIBLE, 200, 120, 60, 23,
+                                     second, NULL, NULL, NULL);
+        ween_flush_paint();
+        CHECK(GetWindow(frame, GW_CHILD) == doc,
+              "the first child is above the second");
+        /* a point of both: the first one's client, white */
+        int px = fx + X + 200, py = fy + Y + 120;
+        CHECK(at(frame, px, py) == GetSysColorBrush(COLOR_WINDOW)->color,
+              "and covers it");
+        g_presses = 0;
+        /* a press in the client area of the second, where it shows */
+        mouse(WEEN_EV_MOUSE_DOWN, fx + X + 150 + W - 20, fy + Y + 80 + H - 20);
+        mouse(WEEN_EV_MOUSE_UP, fx + X + 150 + W - 20, fy + Y + 80 + H - 20);
+        pump();
+        CHECK(GetWindow(frame, GW_CHILD) == second,
+              "a press in its client area raises the child behind");
+        CHECK(g_presses == 1 && g_press_x > 0 && g_press_y > 0,
+              "and is a press there as well");
+        /* the caption of the second now shows over the first */
+        CHECK(at(frame, px, fy + Y + 80 + 10) !=
+                  GetSysColorBrush(COLOR_WINDOW)->color,
+              "it is painted above the other");
+        /* a press on the caption of the first raises it again */
+        mouse(WEEN_EV_MOUSE_DOWN, wx + 60, wy + 10);
+        mouse(WEEN_EV_MOUSE_UP, wx + 60, wy + 10);
+        pump();
+        CHECK(GetWindow(frame, GW_CHILD) == doc,
+              "a press on a caption raises its child");
+        /* and one on a control inside the second raises the second */
+        {
+            POINT b = { 10, 10 };
+            ClientToScreen(inner, &b);
+            mouse(WEEN_EV_MOUSE_DOWN, b.x - fr.left, b.y - fr.top);
+            mouse(WEEN_EV_MOUSE_UP, b.x - fr.left, b.y - fr.top);
+            pump();
+            CHECK(GetWindow(frame, GW_CHILD) == second,
+                  "a press on a control inside a child raises the child");
+        }
+        DestroyWindow(second);
+    }
+
+    free(want);
+    DestroyWindow(frame);
+    DestroyWindow(alone);
+    return g_failures ? 1 : 0;
+}

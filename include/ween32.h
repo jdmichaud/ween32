@@ -105,6 +105,16 @@ typedef struct tagPOINT {
     LONG y;
 } POINT;
 
+/* What WM_GETMINMAXINFO fills: the size and place of the window maximised,
+ * and the smallest and largest sizes its frame can be dragged to. */
+typedef struct tagMINMAXINFO {
+    POINT ptReserved;
+    POINT ptMaxSize;
+    POINT ptMaxPosition;
+    POINT ptMinTrackSize;
+    POINT ptMaxTrackSize;
+} MINMAXINFO;
+
 /* The same two numbers under the name the rich edit's messages use. */
 typedef struct _POINTL {
     LONG x;
@@ -250,6 +260,9 @@ typedef struct tagCREATESTRUCTA {
 #define WM_CREATE 0x0001
 #define WM_DESTROY 0x0002
 #define WM_MOVE 0x0003
+/* Asked of a window before it is sized by its frame: it writes the sizes it
+ * allows into the MINMAXINFO that lParam points to. */
+#define WM_GETMINMAXINFO 0x0024
 #define WM_SIZE 0x0005
 #define SIZE_RESTORED 0
 #define SIZE_MINIMIZED 1
@@ -3147,6 +3160,8 @@ BOOL TrackPopupMenu(HMENU menu, UINT flags, int x, int y, int reserved,
 #define SM_CYMENUCHECK 72
 #define SM_CXFRAME 32
 #define SM_CYFRAME 33
+#define SM_CXMINTRACK 34
+#define SM_CYMINTRACK 35
 #define SM_CXMAXIMIZED 61
 #define SM_CYMAXIMIZED 62
 /* The whole command line as one string, program name first, the way win32

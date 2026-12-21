@@ -396,7 +396,10 @@ ATOM RegisterClassExA(const WNDCLASSEXA *wc)
  * instead; see ween_border_width. */
 int ween_has_caption(const struct ween_wnd *w)
 {
-    return !w->parent && (w->style & WS_CAPTION) == WS_CAPTION;
+    /* **A child has one too**, as in win32: the window of a document inside
+     * its frame is a child with WS_CAPTION, and its frame is the frame of a
+     * top-level window drawn on the surface of the top-level it is in. */
+    return (w->style & WS_CAPTION) == WS_CAPTION;
 }
 
 /* A window of its own with WS_BORDER and no caption is bordered the way a
@@ -443,6 +446,27 @@ static void own_client_origin(const struct ween_wnd *w, int *ox, int *oy)
         *ox = ween_border_width(w);
         *oy = ween_border_width(w);
     }
+}
+
+/* The top-left corner of a window, frame included, on the surface of its
+ * top-level window: (0, 0) for the top-level itself. */
+void ween_window_pos(const struct ween_wnd *w, int *x, int *y)
+{
+    int ox, oy, cx, cy;
+    ween_client_origin((HWND)w, &ox, &oy);
+    own_client_origin(w, &cx, &cy);
+    *x = ox - cx;
+    *y = oy - cy;
+}
+
+/* What the frame takes around the client area, the window's own scroll bars
+ * not counted: `lead_x` and `lead_y` left of it and above it, `trail` right
+ * of it and below it. */
+void ween_nc_insets(const struct ween_wnd *w, int *lead_x, int *lead_y,
+                    int *trail)
+{
+    own_client_origin(w, lead_x, lead_y);
+    *trail = ween_has_caption(w) ? ween_frame_width(w) : ween_border_width(w);
 }
 
 /* The menu a window wears from now on. What was there is *not* destroyed:
@@ -686,6 +710,12 @@ int GetSystemMetrics(int index)
     case SM_CXFRAME:
     case SM_CYFRAME:
         return ween_ncm(WEEN_NC_SIZEFRAME);
+    /* the smallest a frame can be dragged to: 112 by a caption and its
+     * sizing frame, the values of Windows 2000 at 96 dpi */
+    case SM_CXMINTRACK:
+        return ween_ncm(112);
+    case SM_CYMINTRACK:
+        return ween_ncm(WEEN_NC_CAPTION) + 2 * ween_ncm(WEEN_NC_SIZEFRAME);
     case SM_CXMAXIMIZED:
     case SM_CYMAXIMIZED: {
         /* the work area with a sizing frame round it: what a maximised
@@ -2253,8 +2283,8 @@ BOOL InvalidateRect(HWND wnd, const RECT *rect, BOOL erase)
             int ox, oy;
             ween_client_origin(wnd, &ox, &oy);
             GetClientRect(wnd, &cr);
-            int edge = ween_border_width(wnd);
-            ween_damage_rect(wnd, ox - edge, oy - edge, wnd->w, wnd->h);
+            ween_window_pos(wnd, &ox, &oy);
+            ween_damage_rect(wnd, ox, oy, wnd->w, wnd->h);
             (void)cr;
         } else {
             ween_damage_all(wnd);
@@ -2414,9 +2444,9 @@ static void paint_one(struct ween_wnd *w);
 /* The rectangle of a window on its top-level's surface, frame included. */
 static RECT surface_rect(struct ween_wnd *w)
 {
-    int ox, oy, edge = ween_border_width(w);
-    ween_client_origin(w, &ox, &oy);
-    RECT r = { ox - edge, oy - edge, ox - edge + w->w, oy - edge + w->h };
+    int wx, wy;
+    ween_window_pos(w, &wx, &wy);
+    RECT r = { wx, wy, wx + w->w, wy + w->h };
     return r;
 }
 
@@ -2518,21 +2548,24 @@ static void paint_one(struct ween_wnd *w)
      * nor anything under it can have anything to say. */
     if (ox >= outer.right || oy >= outer.bottom || ox + cr.right <= outer.left ||
         oy + cr.bottom <= outer.top) {
-        int edge = ween_border_width(w);
-        if (ox - edge >= outer.right || oy - edge >= outer.bottom ||
-            ox - edge + w->w <= outer.left || oy - edge + w->h <= outer.top)
+        int wx, wy;
+        ween_window_pos(w, &wx, &wy);
+        if (wx >= outer.right || wy >= outer.bottom ||
+            wx + w->w <= outer.left || wy + w->h <= outer.top)
             return;
     }
 
     org_x = top->surface.org_x;
     org_y = top->surface.org_y;
     /* the brush origin is the window's top-left, as a DC's is */
-    top->surface.org_x = w->parent ? ox - ween_border_width(w) : 0;
-    top->surface.org_y = w->parent ? oy - ween_border_width(w) : 0;
+    if (w->parent)
+        ween_window_pos(w, &top->surface.org_x, &top->surface.org_y);
+    else
+        top->surface.org_x = top->surface.org_y = 0;
     if (w->parent) {
         /* the frame sits outside the client area: clip it to the window rect */
-        int edge = ween_border_width(w);
-        int wx = ox - edge, wy = oy - edge;
+        int wx, wy;
+        ween_window_pos(w, &wx, &wy);
         int l = wx > outer.left ? wx : outer.left;
         int t = wy > outer.top ? wy : outer.top;
         int r = wx + w->w < outer.right ? wx + w->w : outer.right;
@@ -3409,6 +3442,20 @@ static void apply_cursor(struct ween_wnd *top, struct ween_wnd *under, int x,
                 : (under->cls ? under->cls->cursor : WEEN_CURSOR_ARROW);
     if (!img && under->cls && g_cursor_override < 0)
         img = under->cls->cursor_img;
+    /* Over the frame of a child with a caption the pointer is the frame's:
+     * the arrows of the edge it would size, the plain arrow elsewhere. The
+     * window system does this for a top-level window. */
+    if (under->parent && ween_has_caption(under) && hit != HTCLIENT &&
+        g_cursor_override < 0) {
+        img = NULL;
+        shape = hit == HTLEFT || hit == HTRIGHT ? WEEN_CURSOR_SIZEWE
+                : hit == HTTOP || hit == HTBOTTOM ? WEEN_CURSOR_SIZENS
+                : hit == HTTOPLEFT || hit == HTBOTTOMRIGHT
+                      ? WEEN_CURSOR_SIZENWSE
+                      : hit == HTTOPRIGHT || hit == HTBOTTOMLEFT
+                            ? WEEN_CURSOR_SIZENESW
+                            : WEEN_CURSOR_ARROW;
+    }
     if (shape != top->cursor_shown || img != top->cursor_img_shown) {
         top->cursor_shown = shape;
         top->cursor_img_shown = img;
@@ -3558,6 +3605,17 @@ static void route_mouse(struct ween_wnd *top, UINT msg, int x, int y)
     if (ween_wnd_sb_mouse(dst, msg, x, y))
         return;
     ween_client_origin(dst, &ox, &oy);
+    /* Nor is the frame of a child with a caption: what happens there is
+     * tracked by the library, and the window hears no client message with
+     * a point outside its client area. A window holding the pointer hears
+     * everything, as in win32. */
+    if (!g_capture && dst->parent && ween_has_caption(dst)) {
+        RECT cr;
+        GetClientRect(dst, &cr);
+        if (x - ox < 0 || y - oy < 0 || x - ox >= cr.right ||
+            y - oy >= cr.bottom)
+            return;
+    }
     /* x,y are window coords of the top-level == surface coords */
     post_msg(dst, msg, (WPARAM)g_mods,
              MAKELPARAM((WORD)(x - ox), (WORD)(y - oy)));
@@ -3741,12 +3799,18 @@ static void nc_drag_caption(struct ween_wnd *top, const ween_event *down)
  * acts on the release — the same contract as the close box. */
 static void nc_track_button(struct ween_wnd *top, int which)
 {
+    /* `top` is the window whose button it is: a top-level window, or a
+     * child with a caption, whose events come through its top-level window
+     * and whose buttons stand where the child does. */
+    void *source = ween_top_level(top)->backend_win;
+    int bx, by;
+    ween_window_pos(top, &bx, &by);
     top->nc_button_pressed = which;
     SetCapture(top);
     ween_damage_all(top);
     ween_flush_paint();
     for (;;) {
-        ween_event ev = ween_active_backend->next_event(top->backend_win, -1);
+        ween_event ev = ween_active_backend->next_event(source, -1);
         if (ev.kind == WEEN_EV_EXPOSE) {
             ween_mark_exposed(&ev);
             ween_flush_paint();
@@ -3759,8 +3823,8 @@ static void nc_track_button(struct ween_wnd *top, int which)
         }
         if (ev.kind == WEEN_EV_MOUSE_MOVE) {
             RECT c = nc_button_rect(top, which);
-            int in = ev.x >= c.left && ev.x < c.right && ev.y >= c.top &&
-                     ev.y < c.bottom;
+            int in = ev.x - bx >= c.left && ev.x - bx < c.right &&
+                     ev.y - by >= c.top && ev.y - by < c.bottom;
             if (in != (top->nc_button_pressed == which)) {
                 top->nc_button_pressed = in ? which : 0;
                 ween_damage_all(top);
@@ -3786,12 +3850,15 @@ static void nc_track_button(struct ween_wnd *top, int which)
 
 static void nc_track_close(struct ween_wnd *top)
 {
+    void *source = ween_top_level(top)->backend_win;
+    int bx, by;
+    ween_window_pos(top, &bx, &by);
     top->nc_close_pressed = 1;
     SetCapture(top);
     ween_damage_all(top);
     ween_flush_paint();
     for (;;) {
-        ween_event ev = ween_active_backend->next_event(top->backend_win, -1);
+        ween_event ev = ween_active_backend->next_event(source, -1);
         if (ev.kind == WEEN_EV_EXPOSE) {
             ween_mark_exposed(&ev);
             ween_flush_paint();
@@ -3804,7 +3871,8 @@ static void nc_track_close(struct ween_wnd *top)
         }
         if (ev.kind == WEEN_EV_MOUSE_MOVE) {
             RECT c = nc_close_rect(top);
-            int in = ev.x >= c.left && ev.x < c.right && ev.y >= c.top && ev.y < c.bottom;
+            int in = ev.x - bx >= c.left && ev.x - bx < c.right &&
+                     ev.y - by >= c.top && ev.y - by < c.bottom;
             if (in != top->nc_close_pressed) {
                 top->nc_close_pressed = in;
                 ween_damage_all(top);
@@ -3816,11 +3884,206 @@ static void nc_track_close(struct ween_wnd *top)
             ReleaseCapture();
             ween_damage_all(top);
             ween_flush_paint();
-            if (fire)
+            /* a child is asked through its system command, which is where
+             * the window of a document answers for its close box */
+            if (fire && top->parent)
+                SendMessageA(top, WM_SYSCOMMAND, SC_CLOSE, 0);
+            else if (fire)
                 post_msg(top, WM_CLOSE, 0, 0);
             return;
         }
     }
+}
+
+/* ---- a child with a caption, moved and sized inside its parent ---------- */
+
+/* The smallest and the largest a window lets itself be made, asked with
+ * WM_GETMINMAXINFO: the defaults are win32's smallest tracking size and no
+ * largest one. */
+static void track_limits(struct ween_wnd *w, POINT *least, POINT *most)
+{
+    MINMAXINFO info;
+    memset(&info, 0, sizeof info);
+    info.ptMinTrackSize.x = GetSystemMetrics(SM_CXMINTRACK);
+    info.ptMinTrackSize.y = GetSystemMetrics(SM_CYMINTRACK);
+    info.ptMaxTrackSize.x = 32767;
+    info.ptMaxTrackSize.y = 32767;
+    SendMessageA(w, WM_GETMINMAXINFO, 0, (LPARAM)&info);
+    *least = info.ptMinTrackSize;
+    *most = info.ptMaxTrackSize;
+}
+
+/* The rectangle of `child` in its parent, with the edges `edge` names moved
+ * by (dx, dy) from `from` and held inside the sizes the window allows: the
+ * edge that is not moved stays where it is. */
+static RECT sized_rect(struct ween_wnd *child, RECT from, int edge, int dx,
+                       int dy)
+{
+    POINT least, most;
+    RECT r = from;
+    int left = edge == HTLEFT || edge == HTTOPLEFT || edge == HTBOTTOMLEFT;
+    int right = edge == HTRIGHT || edge == HTTOPRIGHT || edge == HTBOTTOMRIGHT;
+    int top = edge == HTTOP || edge == HTTOPLEFT || edge == HTTOPRIGHT;
+    int bottom =
+        edge == HTBOTTOM || edge == HTBOTTOMLEFT || edge == HTBOTTOMRIGHT;
+    int w, h;
+    track_limits(child, &least, &most);
+    if (left)
+        r.left += dx;
+    if (right)
+        r.right += dx;
+    if (top)
+        r.top += dy;
+    if (bottom)
+        r.bottom += dy;
+    w = r.right - r.left;
+    h = r.bottom - r.top;
+    if (w < least.x)
+        w = least.x;
+    if (w > most.x)
+        w = most.x;
+    if (h < least.y)
+        h = least.y;
+    if (h > most.y)
+        h = most.y;
+    if (left)
+        r.left = r.right - w;
+    else
+        r.right = r.left + w;
+    if (top)
+        r.top = r.bottom - h;
+    else
+        r.bottom = r.top + h;
+    return r;
+}
+
+static void child_place(struct ween_wnd *child, RECT r)
+{
+    if (r.left == child->x && r.top == child->y &&
+        r.right - r.left == child->w && r.bottom - r.top == child->h)
+        return;
+    /* what it leaves and where it goes are both painted again */
+    InvalidateRect(child, NULL, TRUE);
+    MoveWindow(child, r.left, r.top, r.right - r.left, r.bottom - r.top,
+               FALSE);
+    InvalidateRect(child, NULL, TRUE);
+    ween_flush_paint();
+}
+
+/* A drag of the caption (`edge` HTCAPTION) or of a sizing edge of a child:
+ * the whole window follows the pointer, as with "show window contents while
+ * dragging". The pointer is measured in its top-level window, which does not
+ * move meanwhile. */
+static void child_drag(struct ween_wnd *child, const ween_event *down, int edge)
+{
+    void *source = ween_top_level(child)->backend_win;
+    RECT from = { child->x, child->y, child->x + child->w,
+                  child->y + child->h };
+    SetCapture(child);
+    for (;;) {
+        ween_event ev = ween_active_backend->next_event(source, -1);
+        if (ev.kind == WEEN_EV_EXPOSE) {
+            ween_mark_exposed(&ev);
+            ween_flush_paint();
+            continue;
+        }
+        if (ev.kind == WEEN_EV_RESIZE) {
+            ween_window_system_resized(&ev);
+            ween_flush_paint();
+            continue;
+        }
+        if (ev.kind == WEEN_EV_MOUSE_MOVE) {
+            int dx = ev.x - down->x, dy = ev.y - down->y;
+            RECT r = from;
+            if (edge == HTCAPTION) {
+                r.left += dx;
+                r.right += dx;
+                r.top += dy;
+                r.bottom += dy;
+            } else {
+                r = sized_rect(child, from, edge, dx, dy);
+            }
+            child_place(child, r);
+        } else if (ev.kind == WEEN_EV_MOUSE_UP || ev.kind == WEEN_EV_END) {
+            ReleaseCapture();
+            return;
+        }
+    }
+}
+
+/* SC_MOVE and SC_SIZE from the keyboard, on a child: each arrow moves the
+ * window, or the edge it chose, by nine pixels (Excel 2000's workbook window
+ * under Ctrl+F7, measured: three arrows, 27 px); Enter keeps the result and
+ * Escape puts the window back. The first arrow of a size chooses the edge,
+ * the right or the bottom one for the arrows that point there. */
+#define WEEN_KEY_STEP 9
+static void child_key_track(struct ween_wnd *child, int sizing)
+{
+    void *source = ween_top_level(child)->backend_win;
+    RECT from = { child->x, child->y, child->x + child->w,
+                  child->y + child->h };
+    RECT now = from;
+    int edge_x = 0, edge_y = 0; /* -1 the left or top edge, 1 the other */
+    for (;;) {
+        ween_event ev = ween_active_backend->next_event(source, -1);
+        int dx = 0, dy = 0;
+        if (ev.kind == WEEN_EV_EXPOSE) {
+            ween_mark_exposed(&ev);
+            ween_flush_paint();
+            continue;
+        }
+        if (ev.kind == WEEN_EV_END || ev.kind == WEEN_EV_MOUSE_DOWN)
+            return; /* kept where it is, as after Enter */
+        if (ev.kind != WEEN_EV_KEY)
+            continue;
+        if (ev.vk == VK_RETURN)
+            return;
+        if (ev.vk == VK_ESCAPE) {
+            child_place(child, from);
+            return;
+        }
+        if (ev.vk == VK_LEFT)
+            dx = -WEEN_KEY_STEP;
+        else if (ev.vk == VK_RIGHT)
+            dx = WEEN_KEY_STEP;
+        else if (ev.vk == VK_UP)
+            dy = -WEEN_KEY_STEP;
+        else if (ev.vk == VK_DOWN)
+            dy = WEEN_KEY_STEP;
+        else
+            continue;
+        if (!sizing) {
+            now.left += dx;
+            now.right += dx;
+            now.top += dy;
+            now.bottom += dy;
+        } else {
+            int edge;
+            if (dx && !edge_x) {
+                edge_x = dx < 0 ? -1 : 1;
+                continue; /* the first arrow only chooses the edge */
+            }
+            if (dy && !edge_y) {
+                edge_y = dy < 0 ? -1 : 1;
+                continue;
+            }
+            edge = dx ? (edge_x < 0 ? HTLEFT : HTRIGHT)
+                      : (edge_y < 0 ? HTTOP : HTBOTTOM);
+            now = sized_rect(child, now, edge, dx, dy);
+        }
+        child_place(child, now);
+    }
+}
+
+/* The child with a caption that `w` is or is in, the outermost one under
+ * the top-level window being NULL when there is none: the window a press
+ * anywhere inside raises above its siblings. */
+static struct ween_wnd *captioned_child_of(struct ween_wnd *w)
+{
+    for (; w && w->parent; w = w->parent)
+        if (ween_has_caption(w))
+            return w;
+    return NULL;
 }
 
 /* A press on the menu bar: the item under it opens, and stays open while the
@@ -4125,7 +4388,27 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
                              ? SendMessageA(child, WM_NCHITTEST, 0,
                                             MAKELPARAM((WORD)ev->x, (WORD)ev->y))
                              : HTCLIENT;
-            if (ch >= HTLEFT && ch <= HTBOTTOMRIGHT &&
+            /* **A press anywhere in a child with a caption raises it** above
+             * its siblings, its own children included: the windows of
+             * documents overlap, and the one pressed comes to the front. */
+            for (struct ween_wnd *c = captioned_child_of(child); c;
+                 c = captioned_child_of(c->parent))
+                if (c->parent->first_child != c)
+                    SetWindowPos(c, HWND_TOP, 0, 0, 0, 0,
+                                 SWP_NOMOVE | SWP_NOSIZE);
+            if (child != top && ween_has_caption(child) && ch != HTCLIENT) {
+                /* the frame of a child: its own to track, inside its parent */
+                if (ch == HTCAPTION && !child->maximized)
+                    child_drag(child, ev, HTCAPTION);
+                else if (ch == HTCLOSE)
+                    nc_track_close(child);
+                else if (ch == HTMAXBUTTON || ch == HTHELP)
+                    nc_track_button(child, 1);
+                else if (ch == HTMINBUTTON)
+                    nc_track_button(child, 2);
+                else if (ch >= HTLEFT && ch <= HTBOTTOMRIGHT)
+                    child_drag(child, ev, (int)ch);
+            } else if (ch >= HTLEFT && ch <= HTBOTTOMRIGHT &&
                 (top->style & WS_THICKFRAME))
                 nc_drag_size(top, ev, (int)ch);
             else
@@ -4625,15 +4908,26 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (!ween_has_caption(wnd))
             return HTCLIENT;
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+        /* the point comes in the coordinates of the top-level window */
+        if (wnd->parent) {
+            int bx, by;
+            ween_window_pos(wnd, &bx, &by);
+            x -= bx;
+            y -= by;
+        }
         RECT c = nc_button_rect(wnd, 0);
-        if (x >= c.left && x < c.right && y >= c.top && y < c.bottom)
+        /* the buttons come with the system menu: a caption without it has
+         * none to press */
+        int buttons = (wnd->style & WS_SYSMENU) != 0;
+        if (buttons && x >= c.left && x < c.right && y >= c.top &&
+            y < c.bottom)
             return HTCLOSE;
-        if (nc_has_max(wnd) || nc_has_help(wnd)) {
+        if (buttons && (nc_has_max(wnd) || nc_has_help(wnd))) {
             c = nc_button_rect(wnd, 1);
             if (x >= c.left && x < c.right && y >= c.top && y < c.bottom)
                 return nc_has_max(wnd) ? HTMAXBUTTON : HTHELP;
         }
-        if (nc_has_min(wnd)) {
+        if (buttons && nc_has_min(wnd)) {
             c = nc_button_rect(wnd, 2);
             if (x >= c.left && x < c.right && y >= c.top && y < c.bottom)
                 return HTMINBUTTON;
@@ -4673,13 +4967,19 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_NCPAINT: {
-        if (wnd->parent) {
+        if (wnd->parent && !ween_has_caption(wnd)) {
             /* a child's frame: its border, sunken edge and scroll bars */
             ween_paint_border(wnd);
             ween_wnd_sb_paint(wnd);
             return 0;
         }
-        ween_surface *s = &wnd->surface;
+        /* A top-level window draws its frame at the corner of its own
+         * surface; a child with a caption draws the same frame where it
+         * stands on the surface of its top-level window. */
+        ween_surface *s = &ween_top_level(wnd)->surface;
+        int bx = 0, by = 0;
+        if (wnd->parent)
+            ween_window_pos(wnd, &bx, &by);
         if (has_flat_border(wnd)) {
             /* one line of COLOR_WINDOWFRAME and nothing else; what is inside
              * it is the client area's own business */
@@ -4697,18 +4997,19 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             int cox, coy;
             RECT cr;
-            ween_client_origin(wnd, &cox, &coy);
+            own_client_origin(wnd, &cox, &coy);
             GetClientRect(wnd, &cr);
-            ween_surface_fill(s, 0, 0, wnd->w, coy, WEEN_FACE);
-            ween_surface_fill(s, 0, coy + cr.bottom, wnd->w,
+            ween_surface_fill(s, bx, by, wnd->w, coy, WEEN_FACE);
+            ween_surface_fill(s, bx, by + coy + cr.bottom, wnd->w,
                               wnd->h - coy - cr.bottom, WEEN_FACE);
-            ween_surface_fill(s, 0, coy, cox, cr.bottom, WEEN_FACE);
-            ween_surface_fill(s, cox + cr.right, coy,
+            ween_surface_fill(s, bx, by + coy, cox, cr.bottom, WEEN_FACE);
+            ween_surface_fill(s, bx + cox + cr.right, by + coy,
                               wnd->w - cox - cr.right, cr.bottom, WEEN_FACE);
         }
         /* A window frame is the plain EDGE_RAISED: its outer line is
          * COLOR_3DLIGHT (face), the white one sits inside it. */
-        ween_classic_edge(s, 0, 0, wnd->w, wnd->h, EDGE_RAISED, BF_RECT, NULL);
+        ween_classic_edge(s, bx, by, wnd->w, wnd->h, EDGE_RAISED, BF_RECT,
+                          NULL);
         if (!ween_has_caption(wnd))
             return 0;
         /* caption gradient + title (bold, as Win2k captions were) + close */
@@ -4728,8 +5029,12 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
          * the machine's Folder Options has it. */
         /* A tool window's caption holds its title and its close box and
          * nothing else — no icon, and no room kept for one. */
+        /* The icon is the button of the system menu: a child without
+         * WS_SYSMENU has none, whatever its class says. (A top-level window
+         * keeps the one it was given: not measured without the style.) */
         int shows_icon = !(wnd->ex_style & WS_EX_TOOLWINDOW) &&
-                         (wnd->icon ||
+                         ((wnd->icon &&
+                           (!wnd->parent || (wnd->style & WS_SYSMENU))) ||
                           ((wnd->style & WS_SYSMENU) && !wnd->is_dialog));
         /* The room the icon takes and the two columns past it, which is
          * where the ramp begins -- eighteen at 96 dpi, whether or not this
@@ -4763,19 +5068,25 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         /* Whether this is the window the keyboard belongs to: the active one
          * itself, or something it owns — a palette floating over its own
          * window is drawn active with it, the way the machine draws one. */
-        int active = wnd == g_active ||
-                     (g_active && ween_top_level(g_active) == wnd);
-        ween_classic_caption(s, frame, frame, wnd->w - 2 * frame, cap - 1,
+        /* A child is drawn as its top-level window is, until the window of
+         * documents it is in says which of its children is the active one. */
+        struct ween_wnd *self = ween_top_level(wnd);
+        int active = self == g_active ||
+                     (g_active && ween_top_level(g_active) == self);
+        ween_classic_caption(s, bx + frame, by + frame, wnd->w - 2 * frame,
+                             cap - 1,
                              icon_w, buttons_w, active);
         /* The gradient already holds its start colour across icon_w; this is
          * what goes there. A window without one keeps its title hard left,
          * which is where a window without a system menu wants it anyway. */
-        int title_x = frame + ween_ncm(2);
+        int title_x = bx + frame + ween_ncm(2);
         if (wnd->icon && icon_w) {
             struct ween_dc idc;
             int side = ween_ncm(16);
             memset(&idc, 0, sizeof(idc));
             idc.s = s;
+            idc.org_x = bx;
+            idc.org_y = by;
             idc.clip_w = wnd->w;
             idc.clip_h = wnd->h;
             /* centred in the caption, the odd pixel going above it */
@@ -4783,7 +5094,7 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
              * is where the machine's sits */
             DrawIconEx(&idc, frame + ween_ncm(2), frame + (cap - side) / 2,
                        wnd->icon, side, side, 0, NULL, DI_NORMAL);
-            title_x = frame + ween_ncm(2) + side + ween_ncm(2);
+            title_x = bx + frame + ween_ncm(2) + side + ween_ncm(2);
         }
         const ween_strike *f = ween_gui_font_bold();
         if (f) {
@@ -4791,7 +5102,7 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
              * title rather than above it: a nineteen-pixel caption comes out
              * the same either way, a tool window's sixteen does not, and the
              * machine's sits low. */
-            int ty = frame + (cap - (f->ascent - f->descent) + 1) / 2 - 1;
+            int ty = by + frame + (cap - (f->ascent - f->descent) + 1) / 2 - 1;
             ween_color c = active ? WEEN_CAP_TEXT : WEEN_CAP_INACT_TEXT;
             if (wnd->wtext)
                 ween_strike_draw_w(f, s, title_x, ty, wnd->wtext,
@@ -4805,6 +5116,8 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT c;
             memset(&dc, 0, sizeof(dc));
             dc.s = s;
+            dc.org_x = bx;
+            dc.org_y = by;
             dc.clip_w = wnd->w;
             dc.clip_h = wnd->h;
             c = nc_button_rect(wnd, 0);
@@ -4836,11 +5149,14 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                                                                   : 0));
             }
         }
+        if (wnd->parent)
+            ween_wnd_sb_paint(wnd);
         if (wnd->menu) { /* between caption and client */
             const ween_strike *mf = ween_gui_font();
             int bar_w = wnd->w - 2 * frame;
             ween_menu_layout_bar(wnd->menu, mf, bar_w);
-            ween_menu_draw_bar(wnd->menu, s, frame, frame + cap, bar_w, mf,
+            ween_menu_draw_bar(wnd->menu, s, bx + frame, by + frame + cap,
+                               bar_w, mf,
                                wnd->menu_hot);
         }
         return 0;
@@ -4858,6 +5174,13 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
              * has handled: the caller falls back to a control's own mnemonic
              * only when the menus wanted none of it */
             return ween_menu_key(wnd, lp ? 0 : VK_MENU, (unsigned)lp) ? 0 : 1;
+        case SC_MOVE:
+        case SC_SIZE:
+            /* by the keyboard, for a child with a caption; a top-level
+             * window is moved and sized by the window system */
+            if (wnd->parent && ween_has_caption(wnd) && !wnd->maximized)
+                child_key_track(wnd, (wp & 0xfff0) == SC_SIZE);
+            return 0;
         case SC_MAXIMIZE:
             ween_maximize(wnd);
             return 0;

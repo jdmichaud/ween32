@@ -61,6 +61,14 @@ pub const HRSRC = ?*anyopaque;
 pub const HGLOBAL = ?*anyopaque;
 
 pub const POINT = extern struct { x: LONG, y: LONG };
+/// What WM_GETMINMAXINFO fills.
+pub const MINMAXINFO = extern struct {
+    ptReserved: POINT,
+    ptMaxSize: POINT,
+    ptMaxPosition: POINT,
+    ptMinTrackSize: POINT,
+    ptMaxTrackSize: POINT,
+};
 pub const RECT = extern struct { left: LONG, top: LONG, right: LONG, bottom: LONG };
 pub const SIZE = extern struct { cx: LONG, cy: LONG };
 
@@ -1160,6 +1168,7 @@ pub const WM_NULL = 0x0000;
 pub const WM_CREATE = 0x0001;
 pub const WM_DESTROY = 0x0002;
 pub const WM_MOVE = 0x0003;
+pub const WM_GETMINMAXINFO = 0x0024;
 pub const WM_SIZE = 0x0005;
 pub const SIZE_RESTORED = 0;
 pub const SIZE_MINIMIZED = 1;
@@ -2320,6 +2329,8 @@ pub const SM_CXMENUCHECK = 71;
 pub const SM_CYMENUCHECK = 72;
 pub const SM_CXFRAME = 32;
 pub const SM_CYFRAME = 33;
+pub const SM_CXMINTRACK = 34;
+pub const SM_CYMINTRACK = 35;
 pub const SM_CXMAXIMIZED = 61;
 pub const SM_CYMAXIMIZED = 62;
 pub const SPI_GETWORKAREA = 0x0030;

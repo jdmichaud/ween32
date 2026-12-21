@@ -278,15 +278,16 @@ int ween_wnd_sb_shown(const struct ween_wnd *w, int vert)
 static void wnd_sb_rect(const struct ween_wnd *w, int vert, RECT *r)
 {
     int sz = ween_scroll_metric();
-    int edge = ween_border_width(w);
-    int right = w->w - edge, bottom = w->h - edge;
+    int lead_x, lead_y, trail;
+    ween_nc_insets(w, &lead_x, &lead_y, &trail);
+    int right = w->w - trail, bottom = w->h - trail;
     if (vert) {
         r->left = right - sz;
         r->right = right;
-        r->top = edge;
+        r->top = lead_y;
         r->bottom = bottom - (ween_wnd_sb_shown(w, 0) ? sz : 0);
     } else {
-        r->left = edge;
+        r->left = lead_x;
         r->right = right - (ween_wnd_sb_shown(w, 1) ? sz : 0);
         r->top = bottom - sz;
         r->bottom = bottom;
@@ -296,12 +297,11 @@ static void wnd_sb_rect(const struct ween_wnd *w, int vert, RECT *r)
 void ween_wnd_sb_paint(struct ween_wnd *w)
 {
     struct ween_wnd *top = ween_top_level(w);
-    int ox, oy, edge = ween_border_width(w);
+    int ox, oy, lead_x, lead_y, edge;
     if (!ween_wnd_sb_shown(w, 0) && !ween_wnd_sb_shown(w, 1))
         return;
-    ween_client_origin(w, &ox, &oy);
-    ox -= edge; /* the window's own top-left, frame included */
-    oy -= edge;
+    ween_window_pos(w, &ox, &oy); /* its own top-left, frame included */
+    ween_nc_insets(w, &lead_x, &lead_y, &edge);
     for (int vert = 0; vert < 2; vert++) {
         RECT r;
         ween_sbstate st;
@@ -338,9 +338,9 @@ static int wnd_sb_which(const struct ween_wnd *w, int wx, int wy)
 
 int ween_wnd_sb_at(const struct ween_wnd *w, int x, int y)
 {
-    int ox, oy, edge = ween_border_width(w);
-    ween_client_origin((HWND)w, &ox, &oy);
-    return wnd_sb_which(w, x - ox + edge, y - oy + edge);
+    int ox, oy;
+    ween_window_pos(w, &ox, &oy);
+    return wnd_sb_which(w, x - ox, y - oy);
 }
 
 static void wnd_sb_notify(struct ween_wnd *w, int vert, int code)
@@ -367,7 +367,7 @@ static int g_sb_track_vert;
 
 int ween_wnd_sb_mouse(struct ween_wnd *w, UINT msg, int x, int y)
 {
-    int ox, oy, edge = ween_border_width(w), wx, wy, vert, at, len;
+    int ox, oy, wx, wy, vert, at, len;
     RECT r;
     ween_sbstate st;
 
@@ -381,9 +381,9 @@ int ween_wnd_sb_mouse(struct ween_wnd *w, UINT msg, int x, int y)
         return 0;
     }
 
-    ween_client_origin(w, &ox, &oy);
-    wx = x - ox + edge;
-    wy = y - oy + edge;
+    ween_window_pos(w, &ox, &oy);
+    wx = x - ox;
+    wy = y - oy;
     if (vert < 0) {
         vert = wnd_sb_which(w, wx, wy);
         if (vert < 0)

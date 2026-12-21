@@ -834,6 +834,9 @@ int ween_frame_width(const struct ween_wnd *w);
 int ween_caption_height(const struct ween_wnd *w); /* scaled, per style */
 /* Whether the window carries a caption — and so draws WS_BORDER as frame. */
 int ween_has_caption(const struct ween_wnd *w);
+void ween_window_pos(const struct ween_wnd *w, int *x, int *y);
+void ween_nc_insets(const struct ween_wnd *w, int *lead_x, int *lead_y,
+                    int *trail);
 /* Whether a push button draws the default ring: the keyboard takes it. */
 int ween_button_is_default(const struct ween_wnd *w);
 HWND ween_focus_get(void);
