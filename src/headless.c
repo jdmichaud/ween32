@@ -271,7 +271,10 @@ static void inject_script(const char *script)
  * X11 backend uses. Without that, no test could reach the class of bug where
  * what is drawn and what is clicked disagree. */
 
-#define MAX_WINDOWS 8
+/* How many windows the fake screen holds at once. A program with a frame,
+ * two dialogs one over the other, an alert, a menu and a tip has six; a
+ * test process that keeps a few frames has more. */
+#define MAX_WINDOWS 32
 
 typedef struct {
     ween_letterbox box;
