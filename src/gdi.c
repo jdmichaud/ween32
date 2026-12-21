@@ -1091,11 +1091,17 @@ int DrawTextW(HDC dc, LPCWSTR text, int len, LPRECT rect, UINT format)
                     hard = 1;
                     break;
                 }
+                /* A space never starts a new line: it hangs past the right
+                 * edge, so a line may be as wide as the rectangle without
+                 * the space that follows it (Excel's Confirm Password: "...
+                 * a list of passwords and", 274 pixels of 276). */
+                if (text[i] == ' ') {
+                    last_space = i;
+                    continue;
+                }
                 if (wrap &&
                     ween_strike_text_extent_w(f, text + at, i - at + 1) > avail)
                     break;
-                if (text[i] == ' ')
-                    last_space = i;
             }
             take = hard                ? i - at
                    : i >= len          ? len - at

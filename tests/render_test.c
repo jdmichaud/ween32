@@ -209,6 +209,17 @@ static void test_drawtext_calcrect(void)
     CHECK(ph > h && p.bottom == ph, "a broken paragraph is the height of its lines");
     CHECK(p.right > 0 && p.right <= 40, "and as wide as its widest line");
 
+    /* A space hangs past the right edge: a box as wide as "one two" keeps
+     * both words on the first line of "one two three". */
+    const uint16_t pair[] = { 'o', 'n', 'e', ' ', 't', 'w', 'o' };
+    RECT exact = { 0, 0, ween_strike_text_extent_w(ween_gui_font(), pair, 7), 0 };
+    CHECK(DrawTextA(&dc, "one two three", -1, &exact, DT_CALCRECT | DT_WORDBREAK) == 2 * ph / 3,
+          "a line as wide as the box keeps its last word");
+    exact.right--;
+    exact.bottom = 0;
+    CHECK(DrawTextA(&dc, "one two three", -1, &exact, DT_CALCRECT | DT_WORDBREAK) == ph,
+          "and a box one pixel narrower does not");
+
     /* A line feed ends a line in a box that would hold the whole text, with
      * DT_WORDBREAK or without it; DT_SINGLELINE keeps one line. */
     RECT wide = { 0, 0, 400, 0 };
