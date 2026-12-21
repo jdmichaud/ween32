@@ -1,0 +1,289 @@
+What Windows 2000 does with a press of the left button in a window of
+documents: tools/vm/mactprobe.c, run once for each answer of the pane.
+
+The presses of each run, about 2.3 seconds apart, the first about 4.2 seconds
+after the start:
+
+  1  in pane A, its document not the active one
+  2  in pane A again
+  3  in pane B, its document not the active one
+  4  on the caption of document A, not the active one
+  5  on the taskbar, which takes the activation from the frame
+  6  in pane A, the frame not active
+
+A line of WM_MOUSEACTIVATE is written when its answer is known, so the frame
+comes first in the lines although the pane was asked first: DefWindowProc
+passes the question up before it answers.
+
+What it shows:
+
+- Every parent hears WM_PARENTNOTIFY of the press, the nearest first, before
+  anything else. The window of documents makes the document pressed the
+  active one when it hears it, before the frame is told.
+- WM_MOUSEACTIVATE comes after that, on every press: also in the active
+  document of the active frame (press 2).
+- DefWindowProc answers MA_ACTIVATE in a client area and MA_NOACTIVATE on a
+  caption.
+- MA_ACTIVATEANDEAT and MA_NOACTIVATEANDEAT: no WM_LBUTTONDOWN; the
+  WM_LBUTTONUP still comes. MA_NOACTIVATE inside the active frame changes
+  nothing: the document was made active before the question.
+
+== the pane of a document that is not active answers as DefWindowProc ==
+start: active doc doc B, focus doc B, foreground frame
+pane A on screen 40,78 to 280,248
+pane B on screen 300,78 to 540,248
+doc A on screen 36,55 to 286,255
+  4236  doc A   WM_PARENTNOTIFY of a press
+  4236  doc A   WM_CHILDACTIVATE
+  4236  doc B   WM_MDIACTIVATE losing it
+  4236  doc A   WM_SETFOCUS
+  4246  doc A   WM_MDIACTIVATE taking it
+  4246  frame   WM_PARENTNOTIFY of a press
+  4246  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+  4246  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+  4256  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+  4256  pane A  WM_LBUTTONDOWN
+  4296  pane A  WM_LBUTTONUP
+  6559  doc A   WM_PARENTNOTIFY of a press
+  6569  frame   WM_PARENTNOTIFY of a press
+  6569  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+  6569  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+  6569  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+  6569  pane A  WM_LBUTTONDOWN
+  6619  pane A  WM_LBUTTONUP
+  9043  doc B   WM_PARENTNOTIFY of a press
+  9043  doc B   WM_CHILDACTIVATE
+  9043  doc A   WM_MDIACTIVATE losing it
+  9053  doc B   WM_SETFOCUS
+  9053  doc B   WM_MDIACTIVATE taking it
+  9053  frame   WM_PARENTNOTIFY of a press
+  9053  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc B
+  9053  doc B   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc B
+  9063  pane B  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc B
+  9063  pane B  WM_LBUTTONDOWN
+  9093  pane B  WM_LBUTTONUP
+ 11376  doc A   WM_CHILDACTIVATE
+ 11376  doc B   WM_MDIACTIVATE losing it
+ 11376  doc A   WM_SETFOCUS
+ 11376  doc A   WM_MDIACTIVATE taking it
+ 11386  frame   WM_PARENTNOTIFY of a press
+ 11386  frame   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefFrameProc); active doc doc A
+ 11386  doc A   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefMDIChildProc); active doc doc A
+ 11386  doc A   WM_NCLBUTTONDOWN hit 2
+ 11436  doc A   WM_CHILDACTIVATE
+ 14060  frame   WM_ACTIVATE losing it
+ 16393  doc A   WM_PARENTNOTIFY of a press
+ 16393  frame   WM_PARENTNOTIFY of a press
+ 16393  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+ 16393  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+ 16403  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+ 16403  frame   WM_ACTIVATE by a press
+ 16403  frame   WM_SETFOCUS
+ 16403  doc A   WM_SETFOCUS
+ 16413  pane A  WM_LBUTTONDOWN
+ 16443  pane A  WM_LBUTTONUP
+end: active doc doc A, focus doc A
+
+== the pane of a document that is not active answers MA_ACTIVATEANDEAT ==
+start: active doc doc B, focus doc B, foreground frame
+pane A on screen 40,78 to 280,248
+pane B on screen 300,78 to 540,248
+doc A on screen 36,55 to 286,255
+  4136  doc A   WM_PARENTNOTIFY of a press
+  4136  doc A   WM_CHILDACTIVATE
+  4136  doc B   WM_MDIACTIVATE losing it
+  4146  doc A   WM_SETFOCUS
+  4146  doc A   WM_MDIACTIVATE taking it
+  4146  frame   WM_PARENTNOTIFY of a press
+  4146  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATEANDEAT (its own answer); active doc doc A
+  4206  pane A  WM_LBUTTONUP
+  6480  doc A   WM_PARENTNOTIFY of a press
+  6480  frame   WM_PARENTNOTIFY of a press
+  6480  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+  6480  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+  6490  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+  6490  pane A  WM_LBUTTONDOWN
+  6530  pane A  WM_LBUTTONUP
+  8963  doc B   WM_PARENTNOTIFY of a press
+  8963  doc B   WM_CHILDACTIVATE
+  8963  doc A   WM_MDIACTIVATE losing it
+  8973  doc B   WM_SETFOCUS
+  8973  doc B   WM_MDIACTIVATE taking it
+  8973  frame   WM_PARENTNOTIFY of a press
+  8973  pane B  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATEANDEAT (its own answer); active doc doc B
+  9023  pane B  WM_LBUTTONUP
+ 11287  doc A   WM_CHILDACTIVATE
+ 11287  doc B   WM_MDIACTIVATE losing it
+ 11297  doc A   WM_SETFOCUS
+ 11297  doc A   WM_MDIACTIVATE taking it
+ 11297  frame   WM_PARENTNOTIFY of a press
+ 11307  frame   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefFrameProc); active doc doc A
+ 11307  doc A   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefMDIChildProc); active doc doc A
+ 11307  doc A   WM_NCLBUTTONDOWN hit 2
+ 11347  doc A   WM_CHILDACTIVATE
+ 13980  frame   WM_ACTIVATE losing it
+ 16324  doc A   WM_PARENTNOTIFY of a press
+ 16324  frame   WM_PARENTNOTIFY of a press
+ 16324  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+ 16334  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+ 16334  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+ 16334  frame   WM_ACTIVATE by a press
+ 16334  frame   WM_SETFOCUS
+ 16344  doc A   WM_SETFOCUS
+ 16344  pane A  WM_LBUTTONDOWN
+ 16384  pane A  WM_LBUTTONUP
+end: active doc doc A, focus doc A
+
+== the pane of a document that is not active answers MA_ACTIVATE ==
+start: active doc doc B, focus doc B, foreground frame
+pane A on screen 40,78 to 280,248
+pane B on screen 300,78 to 540,248
+doc A on screen 36,55 to 286,255
+  4236  doc A   WM_PARENTNOTIFY of a press
+  4236  doc A   WM_CHILDACTIVATE
+  4246  doc B   WM_MDIACTIVATE losing it
+  4246  doc A   WM_SETFOCUS
+  4246  doc A   WM_MDIACTIVATE taking it
+  4246  frame   WM_PARENTNOTIFY of a press
+  4256  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (its own answer); active doc doc A
+  4256  pane A  WM_LBUTTONDOWN
+  4297  pane A  WM_LBUTTONUP
+  6570  doc A   WM_PARENTNOTIFY of a press
+  6570  frame   WM_PARENTNOTIFY of a press
+  6580  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+  6580  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+  6580  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+  6580  pane A  WM_LBUTTONDOWN
+  6630  pane A  WM_LBUTTONUP
+  9053  doc B   WM_PARENTNOTIFY of a press
+  9063  doc B   WM_CHILDACTIVATE
+  9063  doc A   WM_MDIACTIVATE losing it
+  9063  doc B   WM_SETFOCUS
+  9073  doc B   WM_MDIACTIVATE taking it
+  9073  frame   WM_PARENTNOTIFY of a press
+  9073  pane B  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (its own answer); active doc doc B
+  9073  pane B  WM_LBUTTONDOWN
+  9113  pane B  WM_LBUTTONUP
+ 11397  doc A   WM_CHILDACTIVATE
+ 11397  doc B   WM_MDIACTIVATE losing it
+ 11397  doc A   WM_SETFOCUS
+ 11397  doc A   WM_MDIACTIVATE taking it
+ 11407  frame   WM_PARENTNOTIFY of a press
+ 11407  frame   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefFrameProc); active doc doc A
+ 11407  doc A   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefMDIChildProc); active doc doc A
+ 11417  doc A   WM_NCLBUTTONDOWN hit 2
+ 11447  doc A   WM_CHILDACTIVATE
+ 14071  frame   WM_ACTIVATE losing it
+ 16414  doc A   WM_PARENTNOTIFY of a press
+ 16414  frame   WM_PARENTNOTIFY of a press
+ 16414  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+ 16414  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+ 16424  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+ 16424  frame   WM_ACTIVATE by a press
+ 16424  frame   WM_SETFOCUS
+ 16424  doc A   WM_SETFOCUS
+ 16434  pane A  WM_LBUTTONDOWN
+ 16474  pane A  WM_LBUTTONUP
+end: active doc doc A, focus doc A
+
+== the pane of a document that is not active answers MA_NOACTIVATE ==
+start: active doc doc B, focus doc B, foreground frame
+pane A on screen 40,78 to 280,248
+pane B on screen 300,78 to 540,248
+doc A on screen 36,55 to 286,255
+  4136  doc A   WM_PARENTNOTIFY of a press
+  4136  doc A   WM_CHILDACTIVATE
+  4136  doc B   WM_MDIACTIVATE losing it
+  4146  doc A   WM_SETFOCUS
+  4146  doc A   WM_MDIACTIVATE taking it
+  4146  frame   WM_PARENTNOTIFY of a press
+  4146  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_NOACTIVATE (its own answer); active doc doc A
+  4156  pane A  WM_LBUTTONDOWN
+  4196  pane A  WM_LBUTTONUP
+  6469  doc A   WM_PARENTNOTIFY of a press
+  6479  frame   WM_PARENTNOTIFY of a press
+  6479  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+  6479  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+  6489  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+  6489  pane A  WM_LBUTTONDOWN
+  6529  pane A  WM_LBUTTONUP
+  8953  doc B   WM_PARENTNOTIFY of a press
+  8953  doc B   WM_CHILDACTIVATE
+  8963  doc A   WM_MDIACTIVATE losing it
+  8963  doc B   WM_SETFOCUS
+  8963  doc B   WM_MDIACTIVATE taking it
+  8963  frame   WM_PARENTNOTIFY of a press
+  8973  pane B  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_NOACTIVATE (its own answer); active doc doc B
+  8973  pane B  WM_LBUTTONDOWN
+  9013  pane B  WM_LBUTTONUP
+ 11286  doc A   WM_CHILDACTIVATE
+ 11286  doc B   WM_MDIACTIVATE losing it
+ 11286  doc A   WM_SETFOCUS
+ 11296  doc A   WM_MDIACTIVATE taking it
+ 11296  frame   WM_PARENTNOTIFY of a press
+ 11296  frame   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefFrameProc); active doc doc A
+ 11296  doc A   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefMDIChildProc); active doc doc A
+ 11296  doc A   WM_NCLBUTTONDOWN hit 2
+ 11356  doc A   WM_CHILDACTIVATE
+ 13980  frame   WM_ACTIVATE losing it
+ 16314  doc A   WM_PARENTNOTIFY of a press
+ 16314  frame   WM_PARENTNOTIFY of a press
+ 16314  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+ 16324  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+ 16324  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+ 16324  frame   WM_ACTIVATE by a press
+ 16324  frame   WM_SETFOCUS
+ 16334  doc A   WM_SETFOCUS
+ 16334  pane A  WM_LBUTTONDOWN
+ 16364  pane A  WM_LBUTTONUP
+end: active doc doc A, focus doc A
+
+== the pane of a document that is not active answers MA_NOACTIVATEANDEAT ==
+start: active doc doc B, focus doc B, foreground frame
+pane A on screen 40,78 to 280,248
+pane B on screen 300,78 to 540,248
+doc A on screen 36,55 to 286,255
+  4126  doc A   WM_PARENTNOTIFY of a press
+  4136  doc A   WM_CHILDACTIVATE
+  4136  doc B   WM_MDIACTIVATE losing it
+  4136  doc A   WM_SETFOCUS
+  4146  doc A   WM_MDIACTIVATE taking it
+  4146  frame   WM_PARENTNOTIFY of a press
+  4146  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_NOACTIVATEANDEAT (its own answer); active doc doc A
+  4186  pane A  WM_LBUTTONUP
+  6470  doc A   WM_PARENTNOTIFY of a press
+  6470  frame   WM_PARENTNOTIFY of a press
+  6480  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+  6480  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+  6480  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+  6490  pane A  WM_LBUTTONDOWN
+  6530  pane A  WM_LBUTTONUP
+  8943  doc B   WM_PARENTNOTIFY of a press
+  8943  doc B   WM_CHILDACTIVATE
+  8953  doc A   WM_MDIACTIVATE losing it
+  8953  doc B   WM_SETFOCUS
+  8953  doc B   WM_MDIACTIVATE taking it
+  8953  frame   WM_PARENTNOTIFY of a press
+  8963  pane B  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_NOACTIVATEANDEAT (its own answer); active doc doc B
+  9013  pane B  WM_LBUTTONUP
+ 11287  doc A   WM_CHILDACTIVATE
+ 11287  doc B   WM_MDIACTIVATE losing it
+ 11297  doc A   WM_SETFOCUS
+ 11297  doc A   WM_MDIACTIVATE taking it
+ 11297  frame   WM_PARENTNOTIFY of a press
+ 11297  frame   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefFrameProc); active doc doc A
+ 11297  doc A   WM_MOUSEACTIVATE top frame hit 2 for message 0x0201 -> MA_NOACTIVATE (DefMDIChildProc); active doc doc A
+ 11307  doc A   WM_NCLBUTTONDOWN hit 2
+ 11347  doc A   WM_CHILDACTIVATE
+ 13970  frame   WM_ACTIVATE losing it
+ 16304  doc A   WM_PARENTNOTIFY of a press
+ 16304  frame   WM_PARENTNOTIFY of a press
+ 16304  frame   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefFrameProc); active doc doc A
+ 16314  doc A   WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefMDIChildProc); active doc doc A
+ 16314  pane A  WM_MOUSEACTIVATE top frame hit 1 for message 0x0201 -> MA_ACTIVATE (DefWindowProc); active doc doc A
+ 16314  frame   WM_ACTIVATE by a press
+ 16314  frame   WM_SETFOCUS
+ 16324  doc A   WM_SETFOCUS
+ 16324  pane A  WM_LBUTTONDOWN
+ 16364  pane A  WM_LBUTTONUP
+end: active doc doc A, focus doc A

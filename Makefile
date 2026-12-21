@@ -38,7 +38,8 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/damage_test tests/capture_test tests/peek_test tests/main_test \
         tests/resdata_test tests/addfont_test tests/unicode_test \
         tests/maximize_test tests/framechange_test tests/ownerdraw_test tests/wmsize_test \
-        tests/lists_test tests/wide_test tests/zorder_test tests/mdichild_test tests/mdi_test
+        tests/lists_test tests/wide_test tests/zorder_test tests/mdichild_test tests/mdi_test \
+        tests/mouseactivate_test
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -107,6 +108,9 @@ tests/mdichild_test: tests/mdichild_test.c libween32.a
 
 tests/mdi_test: tests/mdi_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/mdi_test.c libween32.a $(LIBS)
+
+tests/mouseactivate_test: tests/mouseactivate_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/mouseactivate_test.c libween32.a $(LIBS)
 
 tests/wmsize_test: tests/wmsize_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/wmsize_test.c libween32.a $(LIBS)

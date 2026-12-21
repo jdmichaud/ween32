@@ -350,11 +350,14 @@ typedef struct tagCREATESTRUCTA {
  * which DefWindowProc gives with the DC's colours set. */
 #define WM_CTLCOLORSCROLLBAR 0x0137
 /* What a parent is told about its own children. win32 sends this when a child
- * is created, when one is destroyed, and when one is pressed; only the destroy
- * half is here, because that is the half something depends on — a control that
- * holds a child's HWND has to hear when that window goes, or it is left with a
- * pointer to nothing. The low word of wParam is the event, the high word the
- * child's id, and lParam the child itself. See the ROADMAP for the other two.
+ * is created, when one is destroyed, and when one is pressed. The destroy half
+ * is here because a control that holds a child's HWND has to hear when that
+ * window goes, or it is left with a pointer to nothing: the low word of wParam
+ * is WM_DESTROY, the high word the child's id, and lParam the child itself.
+ * The press half is here for the left button: every parent of the window
+ * pressed hears it, the nearest first, before anything else the press does,
+ * with WM_LBUTTONDOWN in the low word of wParam and the point, in its own
+ * client area, in lParam. The create half is not here: see the ROADMAP.
  *
  * A child created WS_EX_NOPARENTNOTIFY sends none of it, which is how a
  * control made of many small windows keeps from telling its parent about each
@@ -418,9 +421,10 @@ typedef struct {
     DWORD dwHoverTime;
 } TRACKMOUSEEVENT, *LPTRACKMOUSEEVENT;
 BOOL TrackMouseEvent(TRACKMOUSEEVENT *track);
-/* Whether Shift, Control or Alt is down now, as win32 reports it: the high
- * bit set means held. Asked mid-gesture, when there is no message to read
- * it from -- constraining a drag to a square while it is being dragged. */
+/* Whether Shift, Control, Alt or a button of the mouse is down now, as win32
+ * reports it: the high bit set means held. Asked mid-gesture, when there is
+ * no message to read it from -- constraining a drag to a square while it is
+ * being dragged, or telling an activation made by a press from another. */
 SHORT GetKeyState(int vk);
 /* The whole keyboard. A program synthesising a modified keystroke with
  * SendMessage sets the state first, because SendMessage carries no modifiers
@@ -456,6 +460,17 @@ HCURSOR CreateCursor(HINSTANCE inst, int xhot, int yhot, int width,
 BOOL DestroyCursor(HCURSOR cursor);
 HCURSOR SetCursor(HCURSOR cursor);
 #define WM_SETCURSOR 0x0020
+/* Asked of the window under a press of the left button, before the press is
+ * delivered: wParam is its top-level window, the low word of lParam the hit
+ * test and the high word WM_LBUTTONDOWN. DefWindowProc passes it to the
+ * parent, so a parent answers for its children. Either answer that eats and
+ * the press is not delivered. Sent on every press, as measured on Windows
+ * 2000 (tools/vm/mactprobe.txt), and not only towards an inactive window. */
+#define WM_MOUSEACTIVATE 0x0021
+#define MA_ACTIVATE 1
+#define MA_ACTIVATEANDEAT 2
+#define MA_NOACTIVATE 3
+#define MA_NOACTIVATEANDEAT 4
 #define WHEEL_DELTA 120
 #define GET_WHEEL_DELTA_WPARAM(wp) ((short)HIWORD(wp))
 
@@ -1719,6 +1734,10 @@ HINSTANCE GetModuleHandleW(LPCWSTR name);
 
 /* ---- virtual keys ------------------------------------------------------- */
 
+/* The buttons of the mouse: GetKeyState says whether each is down. */
+#define VK_LBUTTON 0x01
+#define VK_RBUTTON 0x02
+#define VK_MBUTTON 0x04
 #define VK_BACK 0x08
 #define VK_TAB 0x09
 #define VK_RETURN 0x0D

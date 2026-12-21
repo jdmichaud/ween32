@@ -1282,10 +1282,14 @@ pub const UISF_ACTIVE = 0x4;
 pub const TME_LEAVE = 0x00000002;
 pub const TME_CANCEL = 0x80000000;
 pub const WM_SETCURSOR = 0x0020;
-/// Sent on Windows when a press reaches an inactive window; ween32 reads
-/// WS_EX_NOACTIVATE instead and does not send it.
+/// Asked of the window under a press of the left button before the press
+/// is delivered; DefWindowProc passes it to the parent. An answer that eats
+/// and the press is not delivered (include/ween32.h).
 pub const WM_MOUSEACTIVATE = 0x0021;
+pub const MA_ACTIVATE = 1;
+pub const MA_ACTIVATEANDEAT = 2;
 pub const MA_NOACTIVATE = 3;
+pub const MA_NOACTIVATEANDEAT = 4;
 pub const WHEEL_DELTA = 120;
 pub const WS_OVERLAPPED = 0x00000000;
 pub const WS_POPUP = 0x80000000;
@@ -1973,6 +1977,9 @@ pub const SW_SHOW = 5;
 pub const SW_SHOWMAXIMIZED = 3;
 pub const SW_RESTORE = 9;
 pub const SW_SHOWNA = 8;
+pub const VK_LBUTTON = 0x01;
+pub const VK_RBUTTON = 0x02;
+pub const VK_MBUTTON = 0x04;
 pub const VK_BACK = 0x08;
 pub const VK_TAB = 0x09;
 pub const VK_RETURN = 0x0D;

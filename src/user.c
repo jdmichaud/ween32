@@ -3766,6 +3766,9 @@ BOOL GetKeyboardState(PBYTE state)
     state[VK_SHIFT] = (BYTE)(g_shift_down ? 0x80 : 0);
     state[VK_CONTROL] = (BYTE)(g_ctrl_down ? 0x80 : 0);
     state[VK_MENU] = (BYTE)(g_alt_down ? 0x80 : 0);
+    state[VK_LBUTTON] = (BYTE)((g_buttons & MK_LBUTTON) ? 0x80 : 0);
+    state[VK_RBUTTON] = (BYTE)((g_buttons & MK_RBUTTON) ? 0x80 : 0);
+    state[VK_MBUTTON] = (BYTE)((g_buttons & MK_MBUTTON) ? 0x80 : 0);
     state[VK_CAPITAL] = (BYTE)((g_locks & LOCK_CAPS) ? 1 : 0);
     state[VK_NUMLOCK] = (BYTE)((g_locks & LOCK_NUM) ? 1 : 0);
     state[VK_SCROLL] = (BYTE)((g_locks & LOCK_SCROLL) ? 1 : 0);
@@ -3779,6 +3782,9 @@ BOOL SetKeyboardState(LPBYTE state)
     g_shift_down = (state[VK_SHIFT] & 0x80) != 0;
     g_ctrl_down = (state[VK_CONTROL] & 0x80) != 0;
     g_alt_down = (state[VK_MENU] & 0x80) != 0;
+    g_buttons = ((state[VK_LBUTTON] & 0x80) ? MK_LBUTTON : 0) |
+                ((state[VK_RBUTTON] & 0x80) ? MK_RBUTTON : 0) |
+                ((state[VK_MBUTTON] & 0x80) ? MK_MBUTTON : 0);
     g_locks = ((state[VK_CAPITAL] & 1) ? LOCK_CAPS : 0) |
               ((state[VK_NUMLOCK] & 1) ? LOCK_NUM : 0) |
               ((state[VK_SCROLL] & 1) ? LOCK_SCROLL : 0);
@@ -3798,6 +3804,17 @@ SHORT GetKeyState(int vk)
         break;
     case VK_MENU:
         down = g_alt_down;
+        break;
+    /* The buttons of the mouse, as of the event being handled: a window
+     * told something in the middle of a press can ask whether it is one. */
+    case VK_LBUTTON:
+        down = g_buttons & MK_LBUTTON;
+        break;
+    case VK_RBUTTON:
+        down = g_buttons & MK_RBUTTON;
+        break;
+    case VK_MBUTTON:
+        down = g_buttons & MK_MBUTTON;
         break;
     /* The lock keys: whether they are held is not kept, their toggle is. */
     case VK_CAPITAL:
@@ -4354,17 +4371,6 @@ static void child_key_track(struct ween_wnd *child, int sizing)
     }
 }
 
-/* The child with a caption that `w` is or is in, the outermost one under
- * the top-level window being NULL when there is none: the window a press
- * anywhere inside raises above its siblings. */
-static struct ween_wnd *captioned_child_of(struct ween_wnd *w)
-{
-    for (; w && w->parent; w = w->parent)
-        if (ween_has_caption(w))
-            return w;
-    return NULL;
-}
-
 /* A press on the menu bar: the item under it opens, and stays open while the
  * drop-down is tracked. win32 keeps the bar item drawn selected throughout,
  * which is what menu_hot is for. */
@@ -4578,6 +4584,53 @@ static struct ween_wnd *pointer_over(struct ween_wnd *active, ween_event *ev)
     return active;
 }
 
+/* A press of the left button is first told to the parents of the window
+ * pressed, the nearest first, each with the point in its own client area
+ * (tools/vm/mactprobe.txt). A parent whose child on the way has a caption
+ * then brings that child forward: the window of documents makes it the
+ * active one, any other parent **raises it above its siblings**, its own
+ * children included, because the windows of documents overlap and the one
+ * pressed comes to the front. A child made WS_EX_NOPARENTNOTIFY tells
+ * nobody, and nobody above it hears either (win32 as its author knows it,
+ * not measured). */
+static void press_told_to_parents(struct ween_wnd *pressed, int x, int y)
+{
+    int quiet = 0;
+    struct ween_wnd *below = pressed;
+    while (below->parent) {
+        struct ween_wnd *p = below->parent;
+        quiet = quiet || (below->ex_style & WS_EX_NOPARENTNOTIFY);
+        if (!quiet) {
+            int px = 0, py = 0;
+            ween_client_origin(p, &px, &py);
+            SendMessageA(p, WM_PARENTNOTIFY, MAKEWPARAM(WM_LBUTTONDOWN, 0),
+                         MAKELPARAM((WORD)(x - px), (WORD)(y - py)));
+            if (!IsWindow((HWND)below) || !IsWindow((HWND)p))
+                return;
+        }
+        if (ween_has_caption(below) && !ween_mdi_pressed(below) &&
+            p->first_child != below)
+            SetWindowPos(below, HWND_TOP, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE);
+        below = p;
+    }
+}
+
+/* Then the window pressed is asked whether the press activates and whether
+ * it is kept: WM_MOUSEACTIVATE, on every press and not only towards a window
+ * that is not active, after the document pressed became the active one
+ * (tools/vm/mactprobe.txt). Either of the two answers that eat it and the
+ * press is not delivered; the release still is. The two answers that refuse
+ * the activation refuse nothing here: a top-level window is made active by
+ * the window system before the press arrives. */
+static int press_is_eaten(struct ween_wnd *top, struct ween_wnd *pressed,
+                          LRESULT hit)
+{
+    LRESULT r = SendMessageA(pressed, WM_MOUSEACTIVATE, (WPARAM)top,
+                             MAKELPARAM((WORD)hit, WM_LBUTTONDOWN));
+    return r == MA_ACTIVATEANDEAT || r == MA_NOACTIVATEANDEAT;
+}
+
 /* Translate one backend event into posted messages. */
 static void pump_event(struct ween_wnd *top, const ween_event *ev)
 {
@@ -4664,14 +4717,20 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
             struct ween_wnd *child = child_at(top, ev->x, ev->y);
             LRESULT ch = child != top ? nc_hit(child, ev->x, ev->y)
                                       : HTCLIENT;
-            /* **A press anywhere in a child with a caption raises it** above
-             * its siblings, its own children included: the windows of
-             * documents overlap, and the one pressed comes to the front. */
-            for (struct ween_wnd *c = captioned_child_of(child); c;
-                 c = captioned_child_of(c->parent))
-                if (!ween_mdi_pressed(c) && c->parent->first_child != c)
-                    SetWindowPos(c, HWND_TOP, 0, 0, 0, 0,
-                                 SWP_NOMOVE | SWP_NOSIZE);
+            int eaten = 0;
+            /* A window that holds the pointer hears the press as it is: the
+             * parents are not told and nothing is asked (win32 as its author
+             * knows it, not measured). */
+            if (!g_capture) {
+                press_told_to_parents(child, ev->x, ev->y);
+                if (!IsWindow((HWND)child))
+                    break;
+                eaten = press_is_eaten(top, child, ch);
+                if (!IsWindow((HWND)child))
+                    break;
+            }
+            if (eaten)
+                break;
             if (child != top && ween_has_caption(child) && ch != HTCLIENT) {
                 /* the frame of a child: its own to track, inside its parent */
                 /* twice on the caption: an icon goes back to what it was, a
@@ -5151,6 +5210,17 @@ HBRUSH ween_halftone_brush(void)
 LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_MOUSEACTIVATE:
+        /* A child passes the question to its parent and gives the answer of
+         * the first window that has one. A window with none activates and
+         * keeps the press, except on a caption, whose press the frame tracks
+         * (tools/vm/mactprobe.txt: hit tests 1 and 2 measured). */
+        if (wnd->parent) {
+            LRESULT r = SendMessageA(wnd->parent, msg, wp, lp);
+            if (r)
+                return r;
+        }
+        return LOWORD(lp) == HTCAPTION ? MA_NOACTIVATE : MA_ACTIVATE;
     case WM_CTLCOLORSCROLLBAR:
         /* As Windows answers it when the highlight is the window colour:
          * the checker, face on the pixels of the brush origin's parity and

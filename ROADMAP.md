@@ -93,12 +93,20 @@ that no application has asked for:
   `WM_NCACTIVATE` — a window already draws the inactive caption when the
   keyboard leaves it, but it does not tell the application.
 
-- [ ] **The other two halves of `WM_PARENTNOTIFY`**. A parent is told when a
+- [ ] **The last third of `WM_PARENTNOTIFY`**. A parent is told when a
   child of its is destroyed, because a control that holds a child by handle —
   a rebar's band is the first, and will not be the last — is otherwise left
-  pointing at freed memory. win32 sends the same message when a child is
-  *created* and when one is *pressed*; neither is here, because nothing has
-  needed them. `WS_EX_NOPARENTNOTIFY` is honoured for the half that exists.
+  pointing at freed memory. It is told when one is *pressed* with the left
+  button too, which is how a window of documents learns that it was not the
+  active one when the press came. win32 sends the same message when a child is
+  *created*, and for a press of the other buttons; neither is here, because
+  nothing has needed them. `WS_EX_NOPARENTNOTIFY` is honoured for what exists.
+
+- [ ] **`WM_MOUSEACTIVATE` for the other buttons, and its two refusals.** The
+  question is asked for a press of the left button in a client area or in a
+  child, and an answer that eats the press is obeyed. `MA_NOACTIVATE` and
+  `MA_NOACTIVATEANDEAT` refuse nothing: the window system has already made
+  the top-level window active when the press arrives.
 
 - [ ] **Fields that are declared, stored and not acted on.** The offset gate
   keeps every struct an application fills in the shape win32 gives it, which
