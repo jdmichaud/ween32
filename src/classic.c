@@ -698,6 +698,54 @@ static void draw_polygon(ween_surface *s, const POINT *pt, int n, ween_color c)
     }
 }
 
+/* The arrow of a bar too short for two whole ones: a button from 6 to 15
+ * long on a bar 16 across. Windows draws the mark with a glyph of Marlett
+ * at the size of the button, which no formula follows, so the marks are
+ * the ones measured (Windows 2000, the vertical bar of a workbook window of
+ * Excel at each length from 12 to 31): how many rows the triangle has, the
+ * row of its point in an up button and its first row in a down button, and
+ * the column of its point. Left and right are the same turned a quarter
+ * (assumed: only the vertical bar was measured). Returns 0 when the button
+ * is not one of these, and draws nothing. */
+static int squeezed_arrow(ween_surface *s, int x, int y, int w, int h, int dir,
+                          int inactive, int pushed)
+{
+    static const struct { int rows, up, down, at; } mark[] = {
+        /* 6 */ { 1, 3, 2, 7 },  { 1, 3, 3, 7 }, { 2, 3, 3, 8 },
+        /* 9 */ { 2, 4, 3, 7 },  { 2, 4, 4, 7 }, { 2, 4, 5, 7 },
+        /* 12 */ { 3, 4, 4, 7 }, { 3, 5, 5, 7 }, { 3, 4, 7, 7 },
+        /* 15 */ { 3, 5, 7, 7 },
+    };
+    int vert = dir < 2;
+    int along = vert ? h : w, across = vert ? w : h;
+    if (across != 16 || along < 6 || along > 15)
+        return 0;
+    if (!pushed)
+        ween_classic_edge(s, x, y, w, h, EDGE_RAISED, BF_RECT | BF_MIDDLE, NULL);
+    else
+        ween_classic_edge(s, x, y, w, h, EDGE_SUNKEN,
+                          BF_RECT | BF_SOFT | BF_MIDDLE, NULL);
+    int rows = mark[along - 6].rows, at = mark[along - 6].at;
+    int forward = dir == 1 || dir == 3; /* the point is at the far end */
+    int first = forward ? mark[along - 6].down : mark[along - 6].up;
+    /* the white emboss of a disabled mark first, one right and one down */
+    for (int pass = inactive ? 0 : 1; pass < 2; pass++) {
+        ween_color c = pass == 0 ? WEEN_WHITE
+                                 : (inactive ? WEEN_SHADOW : WEEN_BLACK);
+        int shift = pass == 0 || (pushed && !inactive) ? 1 : 0;
+        for (int i = 0; i < rows; i++) {
+            /* row `i` from the first: its half width */
+            int half = forward ? rows - 1 - i : i;
+            int a0 = first + i + shift, b0 = at - half + shift;
+            if (vert)
+                ween_surface_fill(s, x + b0, y + a0, 2 * half + 1, 1, c);
+            else
+                ween_surface_fill(s, x + a0, y + b0, 1, 2 * half + 1, c);
+        }
+    }
+    return 1;
+}
+
 /* One scroll-bar arrow button. `dir`: 0 up, 1 down, 2 left, 3 right. */
 /* The triangle at the right of an item that opens a submenu. Windows draws a
  * small solid one pointing the way the cascade will open — no bevel, no
@@ -740,6 +788,8 @@ void ween_classic_scroll_arrow(ween_surface *s, int x, int y, int w, int h,
     int left = sx, top = sy, right = sx + d, bottom = sy + d;
     POINT ln[3];
 
+    if (squeezed_arrow(s, x, y, w, h, dir, inactive, pushed))
+        return;
     if (tri < 2)
         tri = 2;
 

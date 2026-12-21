@@ -717,6 +717,7 @@ typedef struct {
     int pos, min, max, page;
     int line; /* what an arrow click scrolls by */
 } ween_sbstate;
+int ween_sb_arrow(int len);
 int ween_sb_maxpos(const ween_sbstate *st);
 int ween_sb_click(int at, int len, const ween_sbstate *st, int *grab);
 int ween_sb_drag(int at, int len, const ween_sbstate *st, int grab);

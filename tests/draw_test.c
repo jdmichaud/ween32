@@ -467,6 +467,91 @@ static void test_ctlcolor_scrollbar(void)
     DestroyWindow(host);
 }
 
+/* A bar too short for two whole arrows: each arrow takes half of it, an
+ * odd length leaves one row of track between them, and the marks are the
+ * ones measured on Windows 2000 (the vertical bar of a workbook window of
+ * Excel, from 12 to 31 pixels long). */
+static int black_run(HDC dc, int y, int *first, int *last)
+{
+    int n = 0;
+    for (int x = 0; x < 16; x++)
+        if (GetPixel(dc, x, y) == RGB(0, 0, 0)) {
+            if (!n)
+                *first = x;
+            *last = x;
+            n++;
+        }
+    return n;
+}
+
+static void test_short_scrollbar(void)
+{
+    /* the length of the bar, then for each arrow the rows of its mark from
+     * the top of its button: row, first column, last column; -1 ends */
+    static const struct {
+        int len;
+        int up[3][3], down[3][3];
+        const char *name;
+    } cases[] = {
+        { 12, { { 3, 7, 7 }, { -1, 0, 0 } }, { { 2, 7, 7 }, { -1, 0, 0 } },
+          "a bar of 12: two arrows of 6, each mark one pixel" },
+        { 16, { { 3, 8, 8 }, { 4, 7, 9 }, { -1, 0, 0 } },
+          { { 3, 7, 9 }, { 4, 8, 8 }, { -1, 0, 0 } },
+          "a bar of 16: two arrows of 8, each mark two rows" },
+        { 29, { { 4, 7, 7 }, { 5, 6, 8 }, { 6, 5, 9 } },
+          { { 7, 5, 9 }, { 8, 6, 8 }, { 9, 7, 7 } },
+          "a bar of 29: two arrows of 14 and a row of track" },
+    };
+    HWND host = CreateWindowExA(0, "ween32CtlColorTest", "host",
+                                WS_POPUP | WS_VISIBLE, 0, 0, 200, 200, NULL,
+                                NULL, NULL, NULL);
+    g_black_track = 0;
+    for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        int len = cases[c].len, a = len / 2, ok = 1;
+        HWND bar = CreateWindowExA(0, "SCROLLBAR", "",
+                                   WS_CHILD | WS_VISIBLE | SBS_VERT, 0, 0, 16,
+                                   len, host, NULL, NULL, NULL);
+        HDC dc;
+        UpdateWindow(host);
+        dc = GetDC(bar);
+        for (int which = 0; which < 2; which++) {
+            const int (*rows)[3] = which ? cases[c].down : cases[c].up;
+            int top = which ? len - a : 0, k = 0;
+            /* each button is a raised edge of its own: white under its
+             * first row, the dark line at its foot */
+            ok = ok && GetPixel(dc, 1, top + 1) == RGB(255, 255, 255) &&
+                 GetPixel(dc, 4, top + a - 1) == RGB(64, 64, 64);
+            for (int y = 0; y < a; y++) {
+                int first = 0, last = 0, n = black_run(dc, top + y, &first, &last);
+                if (k < 3 && rows[k][0] == y) {
+                    ok = ok && n == rows[k][2] - rows[k][1] + 1 &&
+                         first == rows[k][1] && last == rows[k][2];
+                    k++;
+                } else
+                    ok = ok && n == 0;
+            }
+            ok = ok && (k == 3 || rows[k][0] == -1);
+        }
+        if (len % 2) /* the row between the arrows is track */
+            ok = ok && GetPixel(dc, 4, a) != GetPixel(dc, 5, a);
+        CHECK(ok, cases[c].name);
+        ReleaseDC(bar, dc);
+        DestroyWindow(bar);
+    }
+    {
+        /* a press in the second half of a short bar is its down arrow */
+        ween_sbstate st = { 5, 1, 100, 10, 1 };
+        int grab;
+        CHECK(ween_sb_arrow(12) == 6 && ween_sb_arrow(31) == 15 &&
+                  ween_sb_arrow(32) == 16 && ween_sb_arrow(200) == 16,
+              "an arrow is half a bar shorter than two of them");
+        CHECK(ween_sb_click(7, 12, &st, &grab) == 6 &&
+                  ween_sb_click(5, 12, &st, &grab) == 4,
+              "and a press on each half of a short bar scrolls a line");
+    }
+    DestroyWindow(host);
+}
+
 /* DrawFocusRect, whose dots were measured against the machine while Paint's
  * page was being sized: the pattern falls on the coordinates of the window
  * being drawn in, and the corner where two of the four inverted strips
@@ -801,6 +886,7 @@ int main(void)
     test_clip_rect();
     test_pattern_brush();
     test_ctlcolor_scrollbar();
+    test_short_scrollbar();
     test_turned_text();
     test_angled_text();
     test_turned_widths();

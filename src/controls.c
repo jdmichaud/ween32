@@ -104,6 +104,17 @@ int ween_corner_taken(HWND wnd)
     return 0;
 }
 
+/* How long each arrow of a bar `len` long is: the metric, or half the bar
+ * when it is too short for two of them. What is left between them, if
+ * anything, is track (measured on Windows 2000, on the bar of a workbook
+ * window of Excel from 12 to 37 pixels long: an odd length leaves one row
+ * of track between two arrows of the same size). */
+int ween_sb_arrow(int len)
+{
+    int sz = ween_scroll_metric();
+    return len < 2 * sz ? (len > 0 ? len / 2 : 0) : sz;
+}
+
 void ween_draw_scrollbar(ween_surface *s, int x, int y, int w, int h, int vert,
                          int enabled, int pos, int page, int min, int max)
 {
@@ -117,10 +128,11 @@ void ween_draw_scrollbar_track(ween_surface *s, int x, int y, int w, int h,
                                int vert, int enabled, int pos, int page,
                                int min, int max, HDC dc, HBRUSH brush)
 {
-    int sz = ween_scroll_metric();
     int len = vert ? h : w;
+    int full = ween_scroll_metric();
+    int sz = ween_sb_arrow(len);
     int track = len - 2 * sz;
-    int thumb = sz, tpos = 0;
+    int thumb = full, tpos = 0;
 
     if (vert) {
         ween_classic_scroll_arrow(s, x, y, w, sz, 0, !enabled, 0);
@@ -146,9 +158,9 @@ void ween_draw_scrollbar_track(ween_surface *s, int x, int y, int w, int h,
         return;
     if (page > 0) {
         thumb = MulDiv(page, track, max - min + 1);
-        if (thumb < sz / 2) /* Windows 2000: 8 pixels at least, half an
-                               arrow (AutoCorrect's list of 915 pairs) */
-            thumb = sz / 2;
+        if (thumb < full / 2) /* Windows 2000: 8 pixels at least, half an
+                                 arrow (AutoCorrect's list of 915 pairs) */
+            thumb = full / 2;
     }
     if (thumb >= track)
         return; /* no room for a thumb: the track stays bare, as in win32 */
@@ -185,13 +197,13 @@ int ween_sb_maxpos(const ween_sbstate *st)
 
 static void sb_thumb(int len, const ween_sbstate *st, int *tpos, int *tsize)
 {
-    int sz = ween_scroll_metric();
+    int full = ween_scroll_metric(), sz = ween_sb_arrow(len);
     int track = len - 2 * sz, span = ween_sb_maxpos(st) - st->min;
-    *tsize = sz;
+    *tsize = full;
     if (st->page > 0 && st->max > st->min) {
         *tsize = MulDiv(st->page, track, st->max - st->min + 1);
-        if (*tsize < sz / 2) /* as the thumb is drawn */
-            *tsize = sz / 2;
+        if (*tsize < full / 2) /* as the thumb is drawn */
+            *tsize = full / 2;
         if (*tsize > track)
             *tsize = track;
     }
@@ -206,7 +218,7 @@ static void sb_thumb(int len, const ween_sbstate *st, int *tpos, int *tsize)
 
 int ween_sb_click(int at, int len, const ween_sbstate *st, int *grab)
 {
-    int sz = ween_scroll_metric(), tpos, tsize;
+    int sz = ween_sb_arrow(len), tpos, tsize;
     int page = st->page > 0 ? st->page : 1;
     int line = st->line > 0 ? st->line : 1;
     sb_thumb(len, st, &tpos, &tsize);
@@ -226,7 +238,7 @@ int ween_sb_click(int at, int len, const ween_sbstate *st, int *grab)
 /* Where a drag has moved the thumb to. */
 int ween_sb_drag(int at, int len, const ween_sbstate *st, int grab)
 {
-    int sz = ween_scroll_metric(), tpos, tsize, track;
+    int sz = ween_sb_arrow(len), tpos, tsize, track;
     sb_thumb(len, st, &tpos, &tsize);
     track = len - 2 * sz - tsize;
     if (track <= 0)
@@ -409,9 +421,9 @@ int ween_wnd_sb_mouse(struct ween_wnd *w, UINT msg, int x, int y)
         }
         w->sb[vert].grab = -1;
         code = pos < st.pos
-                   ? (at < ween_scroll_metric() ? SB_LINEUP : SB_PAGEUP)
-                   : (at >= len - ween_scroll_metric() ? SB_LINEDOWN
-                                                       : SB_PAGEDOWN);
+                   ? (at < ween_sb_arrow(len) ? SB_LINEUP : SB_PAGEUP)
+                   : (at >= len - ween_sb_arrow(len) ? SB_LINEDOWN
+                                                     : SB_PAGEDOWN);
         w->sb[vert].repeat = code;
         wnd_sb_set(w, vert, pos, code);
         SetTimer(w, WEEN_SB_TIMER, WEEN_SCROLL_FIRST_DELAY, NULL);
@@ -739,9 +751,9 @@ static LRESULT scrollbar_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         code = pos < st.pos
-                   ? (at < ween_scroll_metric() ? SB_LINEUP : SB_PAGEUP)
-                   : (at >= len - ween_scroll_metric() ? SB_LINEDOWN
-                                                       : SB_PAGEDOWN);
+                   ? (at < ween_sb_arrow(len) ? SB_LINEUP : SB_PAGEUP)
+                   : (at >= len - ween_sb_arrow(len) ? SB_LINEDOWN
+                                                     : SB_PAGEDOWN);
         scroll_set(wnd, pos, code);
         /* Holding the button keeps it going: one step, a pause, then a
          * repeat — Wine's SCROLL_FIRST_DELAY and SCROLL_REPEAT_DELAY. */
