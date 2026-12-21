@@ -3855,8 +3855,19 @@ static void route_mouse(struct ween_wnd *top, UINT msg, int x, int y)
         RECT cr;
         GetClientRect(dst, &cr);
         if (x - ox < 0 || y - oy < 0 || x - ox >= cr.right ||
-            y - oy >= cr.bottom)
+            y - oy >= cr.bottom) {
+            /* The right button let go on the frame still asks for a
+             * context menu, at the point on the screen: win32 makes
+             * WM_CONTEXTMENU of WM_NCRBUTTONUP, and the window or one
+             * of its parents answers with a menu for its caption. */
+            if (msg == WM_RBUTTONUP) {
+                int sx = 0, sy = 0;
+                ween_window_origin(ween_top_level(dst), &sx, &sy);
+                post_msg(dst, WM_CONTEXTMENU, (WPARAM)dst,
+                         MAKELPARAM((WORD)(sx + x), (WORD)(sy + y)));
+            }
             return;
+        }
     }
     /* x,y are window coords of the top-level == surface coords */
     post_msg(dst, msg, (WPARAM)g_mods,

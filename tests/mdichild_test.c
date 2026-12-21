@@ -28,6 +28,7 @@ static int g_failures = 0;
 static int g_least; /* the least width the document allows, 0: the default */
 static int g_presses, g_press_x, g_press_y;
 static int g_closes;
+static int g_menus, g_menu_x, g_menu_y;
 
 static LRESULT CALLBACK doc_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -43,6 +44,12 @@ static LRESULT CALLBACK doc_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_CLOSE) {
         g_closes++;
+        return 0;
+    }
+    if (msg == WM_CONTEXTMENU) {
+        g_menus++;
+        g_menu_x = (short)LOWORD(lp);
+        g_menu_y = (short)HIWORD(lp);
         return 0;
     }
     return DefWindowProcA(w, msg, wp, lp);
@@ -551,6 +558,26 @@ int main(void)
         pump();
         CHECK(g_presses == 1 && g_press_x == 7 && g_press_y == 9,
               "a press reaches the client area at its own coordinates");
+        {
+            /* the right button let go on the caption asks for a context
+             * menu at that point of the screen, and presses nothing */
+            RECT fw;
+            ween_event ev;
+            GetWindowRect(far, &fw);
+            g_menus = g_presses = 0;
+            memset(&ev, 0, sizeof(ev));
+            ev.x = wr.left - fw.left + 100;
+            ev.y = wr.top - fw.top + 10;
+            ev.button = 3;
+            ev.kind = WEEN_EV_MOUSE_DOWN;
+            ween_headless_inject(ev);
+            ev.kind = WEEN_EV_MOUSE_UP;
+            ween_headless_inject(ev);
+            pump();
+            CHECK(g_menus == 1 && g_menu_x == wr.left + 100 &&
+                      g_menu_y == wr.top + 10 && g_presses == 0,
+                  "the right button on its caption asks it for a context menu");
+        }
         /* maximised, the edge is out of sight with the frame */
         ShowWindow(edged, SW_MAXIMIZE);
         GetClientRect(edged, &cr);
