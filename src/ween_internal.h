@@ -852,6 +852,7 @@ void ween_arrange_icons(struct ween_wnd *parent);
 void ween_register_mdi(void);
 void ween_mdi_adopt(struct ween_wnd *client, struct ween_wnd *child);
 void ween_mdi_forget(struct ween_wnd *client, struct ween_wnd *child);
+void ween_mdi_minimized(struct ween_wnd *client, struct ween_wnd *child);
 int ween_mdi_pressed(struct ween_wnd *child);
 int ween_mdi_caption_active(const struct ween_wnd *child);
 void ween_window_pos(const struct ween_wnd *w, int *x, int *y);

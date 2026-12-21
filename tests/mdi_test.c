@@ -338,6 +338,8 @@ int main(void)
         CHECK(!IsIconic(was) && active() == was,
               "restored, it is the active one again");
         ShowWindow(was, SW_MINIMIZE);
+        CHECK(IsIconic(was) && active() == under,
+              "minimised by ShowWindow, it gives way the same");
         MoveWindow(was, 300, 300, was->w, was->h, TRUE);
         SendMessageA(g_client, WM_MDIICONARRANGE, 0, 0);
         {
@@ -347,6 +349,50 @@ int main(void)
                   "WM_MDIICONARRANGE puts an icon back in its row");
         }
         ShowWindow(was, SW_RESTORE);
+    }
+
+    /* ---- a child made maximised over a maximised one --------------------- */
+    {
+        HWND was = active();
+        HWND made;
+        ShowWindow(was, SW_MAXIMIZE);
+        made = CreateWindowExA(WS_EX_MDICHILD, "weendoc", "Book9",
+                               WS_CHILD | WS_VISIBLE | WS_CAPTION | WS_SYSMENU |
+                                   WS_THICKFRAME | WS_MAXIMIZE,
+                               0, 0, 200, 120, g_client, NULL, NULL, NULL);
+        CHECK(made && active() == made && IsZoomed(made) && !IsZoomed(was),
+              "a child made maximised restores the maximised one before it");
+        DestroyWindow(made);
+        ShowWindow(active(), SW_RESTORE);
+    }
+
+    /* ---- a caption without buttons: its ramp runs to its end ------------ */
+    {
+        HWND doc = active();
+        LONG style = GetWindowLongA(doc, GWL_STYLE);
+        RECT r, fr;
+        int y, right;
+        ween_color near_end, at_end;
+        GetWindowRect(doc, &r);
+        GetWindowRect(frame, &fr);
+        y = r.top - fr.top + 8;
+        right = r.right - fr.left - 4; /* past the last column of the caption */
+        ween_flush_paint();
+        CHECK(at(frame, right - 60, y) != at(frame, right - 20, y),
+              "the three buttons stand on the caption");
+        SetWindowLongA(doc, GWL_STYLE,
+                       style & ~(WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX));
+        SetWindowPos(doc, NULL, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+        ween_flush_paint();
+        near_end = at(frame, right - 40, y);
+        at_end = at(frame, right - 1, y);
+        CHECK(near_end != at_end &&
+                  at(frame, right - 2, y) != at(frame, right - 30, y),
+              "without WS_SYSMENU the ramp is still running at the end");
+        SetWindowLongA(doc, GWL_STYLE, style);
+        SetWindowPos(doc, NULL, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     }
 
     /* ---- destroying: the next one becomes active ------------------------ */

@@ -1441,8 +1441,12 @@ void ween_minimize(struct ween_wnd *wnd)
 {
     /* a window of its own is minimised by the window system, which this
      * library does not ask */
-    if (wnd && wnd->parent)
+    if (wnd && wnd->parent) {
+        int was = wnd->minimized;
         child_minimize(wnd);
+        if (!was && wnd->parent->mdi_client)
+            ween_mdi_minimized(wnd->parent, wnd);
+    }
 }
 
 void ween_maximize(struct ween_wnd *wnd)
@@ -5350,8 +5354,13 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         /* A tool window's ramp stops at the close box's very edge too: its
          * caption has no room to spare and the machine's leaves none. */
         int flush = nc_has_help(wnd) || (wnd->ex_style & WS_EX_TOOLWINDOW);
-        int buttons_w =
-            wnd->w - frame - (lb.left - (flush ? 0 : ween_ncm(2)));
+        /* A caption without WS_SYSMENU has no button at all, and its ramp
+         * runs to its end (an inactive workbook window of Excel, measured
+         * on its icons: p6-icons-8.png of Exzel). */
+        int buttons_w = !(wnd->style & WS_SYSMENU)
+                            ? 0
+                            : wnd->w - frame -
+                                  (lb.left - (flush ? 0 : ween_ncm(2)));
         /* Whether this is the window the keyboard belongs to: the active one
          * itself, or something it owns — a palette floating over its own
          * window is drawn active with it, the way the machine draws one. */

@@ -71,8 +71,12 @@ static void activate(struct ween_wnd *client, struct ween_wnd *child)
         InvalidateRect(client, NULL, TRUE);
         return;
     }
-    if (maximised && !child->maximized && !child->minimized) {
-        ween_maximize(child);
+    /* One child at most is maximised: the one that takes the place of a
+     * maximised one is maximised in its turn, and the other restored, also
+     * when the new one was made maximised. */
+    if (maximised && !child->minimized) {
+        if (!child->maximized)
+            ween_maximize(child);
         ween_restore(was);
     }
     to_top(child);
@@ -117,6 +121,22 @@ void ween_mdi_adopt(struct ween_wnd *client, struct ween_wnd *child)
     if (!is_client(client) || !child->visible)
         return;
     activate(client, child);
+}
+
+/* A child of a client was made an icon, by its button or by ShowWindow. An
+ * icon is not worked in: the next window becomes active, if there is one
+ * that is not an icon, as the window of documents of Windows does when a
+ * child tells it of its new size. */
+void ween_mdi_minimized(struct ween_wnd *client, struct ween_wnd *child)
+{
+    struct ween_wnd *to;
+    if (!is_client(client) || client->mdi_active != child)
+        return;
+    to = neighbour(client, child, 0, 0);
+    if (to) {
+        to_bottom(child);
+        activate(client, to);
+    }
 }
 
 /* A child of a client is going: the next one becomes active first. */
@@ -280,17 +300,9 @@ static int child_default(HWND wnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT *out)
         case SC_MAXIMIZE:
             SendMessageA(client, WM_MDIMAXIMIZE, (WPARAM)wnd, 0);
             return 1;
-        case SC_MINIMIZE: {
-            /* an icon is not worked in: the next window becomes active, if
-             * there is one that is not an icon */
-            struct ween_wnd *to = neighbour(client, wnd, 0, 0);
+        case SC_MINIMIZE:
             ween_minimize(wnd);
-            if (client->mdi_active == wnd && to) {
-                to_bottom(wnd);
-                activate(client, to);
-            }
             return 1;
-        }
         case SC_RESTORE:
             ween_restore(wnd);
             if (can_activate(wnd))
