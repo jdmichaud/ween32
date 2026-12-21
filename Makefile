@@ -12,7 +12,7 @@ CFLAGS  += -std=c99 -Wall -Wextra -Werror -pedantic -Wundef -Iinclude
 X11     ?= 1
 
 OBJS = src/wide.o src/surface.o src/classic.o src/font.o src/marlett.o src/fonts.o src/propsheet.o \
-       src/file.o src/kernel.o src/shell.o src/shellart.o src/cursorart.o src/gdi.o src/draw.o src/comdlg.o src/printing.o src/menu.o src/imagelist.o src/user.o src/richedit.o src/dialog.o src/registry.o src/resource.o src/resource_none.o src/winmain.o src/controls.o src/headless.o src/x11.o
+       src/file.o src/kernel.o src/shell.o src/shellart.o src/cursorart.o src/gdi.o src/draw.o src/comdlg.o src/printing.o src/menu.o src/imagelist.o src/user.o src/richedit.o src/dialog.o src/mdi.o src/registry.o src/resource.o src/resource_none.o src/winmain.o src/controls.o src/headless.o src/x11.o
 
 LIBS = -lm
 ifeq ($(X11),1)
@@ -38,7 +38,7 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/damage_test tests/capture_test tests/peek_test tests/main_test \
         tests/resdata_test tests/addfont_test tests/unicode_test \
         tests/maximize_test tests/framechange_test tests/ownerdraw_test tests/wmsize_test \
-        tests/lists_test tests/wide_test tests/zorder_test tests/mdichild_test
+        tests/lists_test tests/wide_test tests/zorder_test tests/mdichild_test tests/mdi_test
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -104,6 +104,9 @@ tests/framechange_test: tests/framechange_test.c libween32.a
 
 tests/mdichild_test: tests/mdichild_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/mdichild_test.c libween32.a $(LIBS)
+
+tests/mdi_test: tests/mdi_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/mdi_test.c libween32.a $(LIBS)
 
 tests/wmsize_test: tests/wmsize_test.c libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/wmsize_test.c libween32.a $(LIBS)

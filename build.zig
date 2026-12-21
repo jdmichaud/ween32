@@ -68,6 +68,7 @@ pub fn build(b: *std.Build) void {
             "src/wide.c",
             "src/richedit.c",
             "src/dialog.c",
+            "src/mdi.c",
             "src/registry.c",
             "src/resource.c",
             "src/resource_none.c",

@@ -648,6 +648,12 @@ struct ween_wnd {
     int minimized;
     int max_before_min;
     int icon_slot, icon_placed; /* while its parent arranges its icons */
+    /* A window of documents (class MDICLIENT): which of its children is the
+     * active one, the id its first child is given and how many it made. */
+    int mdi_client;
+    struct ween_wnd *mdi_active;
+    UINT mdi_first_id;
+    UINT mdi_made;
 };
 
 /* Non-client metrics of a WS_CAPTION window at 96 dpi (classic Win2k popup
@@ -841,6 +847,12 @@ int ween_caption_height(const struct ween_wnd *w); /* scaled, per style */
 int ween_has_caption(const struct ween_wnd *w);
 void ween_minimize(struct ween_wnd *wnd);
 void ween_arrange_icons(struct ween_wnd *parent);
+/* mdi.c */
+void ween_register_mdi(void);
+void ween_mdi_adopt(struct ween_wnd *client, struct ween_wnd *child);
+void ween_mdi_forget(struct ween_wnd *client, struct ween_wnd *child);
+int ween_mdi_pressed(struct ween_wnd *child);
+int ween_mdi_caption_active(const struct ween_wnd *child);
 void ween_window_pos(const struct ween_wnd *w, int *x, int *y);
 void ween_nc_insets(const struct ween_wnd *w, int *lead_x, int *lead_y,
                     int *trail);

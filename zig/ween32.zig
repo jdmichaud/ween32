@@ -1048,6 +1048,31 @@ pub extern fn GetWindowLongPtrW(wnd: HWND, index: c_int) callconv(.c) LONG_PTR;
 pub extern fn SetWindowLongPtrW(wnd: HWND, index: c_int, value: LONG_PTR) callconv(.c) LONG_PTR;
 pub extern fn CallWindowProcW(proc: WNDPROC, wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
 pub extern fn DefWindowProcW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+
+// The windows of documents (MDI): a frame holds a window of class
+// "MDICLIENT" whose children are the documents.
+pub const CLIENTCREATESTRUCT = extern struct {
+    hWindowMenu: HANDLE,
+    idFirstChild: UINT,
+};
+pub const MDICREATESTRUCTA = extern struct {
+    szClass: ?[*:0]const u8,
+    szTitle: ?[*:0]const u8,
+    hOwner: HANDLE,
+    x: c_int,
+    y: c_int,
+    cx: c_int,
+    cy: c_int,
+    style: DWORD,
+    lParam: LPARAM,
+};
+pub extern fn DefMDIChildProcA(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn DefMDIChildProcW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn DefFrameProcA(wnd: HWND, client: ?HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn DefFrameProcW(wnd: HWND, client: ?HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
+pub extern fn TranslateMDISysAccel(client: ?HWND, msg: *MSG) callconv(.c) BOOL;
+pub extern fn CreateMDIWindowA(class_name: ?[*:0]const u8, title: ?[*:0]const u8, style: DWORD, x: c_int, y: c_int, w: c_int, h: c_int, client: ?HWND, inst: ?HINSTANCE, param: LPARAM) callconv(.c) ?HWND;
+pub extern fn CreateMDIWindowW(class_name: ?[*:0]const u16, title: ?[*:0]const u16, style: DWORD, x: c_int, y: c_int, w: c_int, h: c_int, client: ?HWND, inst: ?HINSTANCE, param: LPARAM) callconv(.c) ?HWND;
 pub extern fn SendMessageW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
 pub extern fn SendDlgItemMessageW(dlg: HWND, id: c_int, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) LRESULT;
 pub extern fn PostMessageW(wnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM) callconv(.c) BOOL;
@@ -1174,6 +1199,16 @@ pub const SIZE_RESTORED = 0;
 pub const SIZE_MINIMIZED = 1;
 pub const SIZE_MAXIMIZED = 2;
 pub const WM_SETFOCUS = 0x0007;
+pub const WM_CHILDACTIVATE = 0x0022;
+pub const WM_NCACTIVATE = 0x0086;
+pub const WM_MDICREATE = 0x0220;
+pub const WM_MDIDESTROY = 0x0221;
+pub const WM_MDIACTIVATE = 0x0222;
+pub const WM_MDIRESTORE = 0x0223;
+pub const WM_MDINEXT = 0x0224;
+pub const WM_MDIMAXIMIZE = 0x0225;
+pub const WM_MDIICONARRANGE = 0x0228;
+pub const WM_MDIGETACTIVE = 0x0229;
 pub const WM_KILLFOCUS = 0x0008;
 pub const WM_SETTEXT = 0x000C;
 pub const WM_GETTEXT = 0x000D;
@@ -1261,6 +1296,8 @@ pub const WS_SYSMENU = 0x00080000;
 pub const WS_DISABLED = 0x08000000;
 pub const WS_THICKFRAME = 0x00040000;
 pub const WS_SIZEBOX = WS_THICKFRAME;
+pub const WS_MINIMIZE = 0x20000000;
+pub const WS_MAXIMIZE = 0x01000000;
 pub const WS_MINIMIZEBOX = 0x00020000;
 pub const WS_MAXIMIZEBOX = 0x00010000;
 pub const WS_VSCROLL = 0x00200000;
@@ -1272,6 +1309,8 @@ pub const WS_CLIPCHILDREN = 0x02000000;
 pub const WS_OVERLAPPEDWINDOW = (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
 pub const WS_EX_DLGMODALFRAME = 0x00000001;
 pub const WS_EX_TOOLWINDOW = 0x00000080;
+pub const WS_EX_MDICHILD = 0x00000040;
+pub const MDIS_ALLCHILDSTYLES = 0x0001;
 pub const WS_EX_CLIENTEDGE = 0x00000200;
 pub const WS_EX_CONTROLPARENT = 0x00010000;
 pub const WS_EX_CONTEXTHELP = 0x00000400;
@@ -1916,6 +1955,8 @@ pub const HTMAXBUTTON = 9;
 pub const SC_SIZE = 0xF000;
 pub const SC_MOVE = 0xF010;
 pub const SC_MINIMIZE = 0xF020;
+pub const SC_NEXTWINDOW = 0xF040;
+pub const SC_PREVWINDOW = 0xF050;
 pub const SC_MAXIMIZE = 0xF030;
 pub const SC_CLOSE = 0xF060;
 pub const SC_CONTEXTHELP = 0xF180;

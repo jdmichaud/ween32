@@ -268,6 +268,19 @@ typedef struct tagCREATESTRUCTA {
 #define SIZE_MINIMIZED 1
 #define SIZE_MAXIMIZED 2
 #define WM_SETFOCUS 0x0007
+/* Sent to a child with a caption when it becomes the one worked in. */
+#define WM_CHILDACTIVATE 0x0022
+/* A window's caption is to be drawn active (wParam TRUE) or not. */
+#define WM_NCACTIVATE 0x0086
+/* The window of documents, class "MDICLIENT": see the section on it. */
+#define WM_MDICREATE 0x0220
+#define WM_MDIDESTROY 0x0221
+#define WM_MDIACTIVATE 0x0222
+#define WM_MDIRESTORE 0x0223
+#define WM_MDINEXT 0x0224
+#define WM_MDIMAXIMIZE 0x0225
+#define WM_MDIICONARRANGE 0x0228
+#define WM_MDIGETACTIVE 0x0229
 #define WM_KILLFOCUS 0x0008
 #define WM_SETTEXT 0x000C
 #define WM_GETTEXT 0x000D
@@ -459,6 +472,10 @@ HCURSOR SetCursor(HCURSOR cursor);
 #define WS_DISABLED 0x08000000L
 #define WS_THICKFRAME 0x00040000L
 #define WS_SIZEBOX WS_THICKFRAME
+/* Made as an icon, or maximised: read when a child with a caption is made
+ * in a window of documents. */
+#define WS_MINIMIZE 0x20000000L
+#define WS_MAXIMIZE 0x01000000L
 #define WS_MINIMIZEBOX 0x00020000L
 #define WS_MAXIMIZEBOX 0x00010000L
 #define WS_VSCROLL 0x00200000L
@@ -478,6 +495,11 @@ HCURSOR SetCursor(HCURSOR cursor);
 /* A palette that floats over the window it belongs to: a shorter caption, a
  * smaller close box and nothing else in it, and no place in the task bar. */
 #define WS_EX_TOOLWINDOW 0x00000080L
+/* A child of an MDICLIENT made with CreateWindowEx: the same as one made
+ * with WM_MDICREATE. */
+#define WS_EX_MDICHILD 0x00000040L
+/* On an MDICLIENT: its children keep the styles they are created with. */
+#define MDIS_ALLCHILDSTYLES 0x0001
 /* A window that does not take the keyboard when it appears — which is what a
  * menu is: the window under it keeps its focus, and its caret with it. */
 #define WS_EX_NOACTIVATE 0x08000000L
@@ -1661,6 +1683,8 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define WMSZ_BOTTOMRIGHT 8
 #define SC_MOVE 0xF010
 #define SC_MINIMIZE 0xF020
+#define SC_NEXTWINDOW 0xF040
+#define SC_PREVWINDOW 0xF050
 #define SC_MAXIMIZE 0xF030
 #define SC_CLOSE 0xF060
 #define SC_CONTEXTHELP 0xF180
@@ -3462,6 +3486,48 @@ HWND CreateWindowExW(DWORD ex_style, LPCWSTR class_name, LPCWSTR window_name,
     CreateWindowExW(0, cls, name, style, x, y, w, h, parent, menu, inst, param)
 BOOL IsWindowUnicode(HWND wnd);
 LRESULT DefWindowProcW(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+
+/* ---- the windows of documents (MDI) ---------------------------------------
+ *
+ * A frame holds a window of class "MDICLIENT", and the documents are its
+ * children: each has a caption, one of them is the active one, and a
+ * maximised one covers the client. The frame's procedure ends in
+ * DefFrameProc, a child's in DefMDIChildProc, and the message loop offers
+ * each message to TranslateMDISysAccel (Ctrl+F6, Ctrl+Shift+F6, Ctrl+Tab,
+ * Ctrl+F4).
+ *
+ * A child is made with WM_MDICREATE, CreateMDIWindow, or CreateWindowEx with
+ * WS_EX_MDICHILD; a Unicode program uses one of the last two. WM_MDITILE,
+ * WM_MDICASCADE, the list of windows in a menu and the buttons of a
+ * maximised child in the frame's menu bar are not here. */
+typedef struct tagCLIENTCREATESTRUCT {
+    HANDLE hWindowMenu;
+    UINT idFirstChild;
+} CLIENTCREATESTRUCT;
+
+typedef struct tagMDICREATESTRUCTA {
+    LPCSTR szClass;
+    LPCSTR szTitle;
+    HANDLE hOwner;
+    int x;
+    int y;
+    int cx;
+    int cy;
+    DWORD style;
+    LPARAM lParam;
+} MDICREATESTRUCTA;
+
+LRESULT DefMDIChildProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+LRESULT DefMDIChildProcW(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+LRESULT DefFrameProcA(HWND wnd, HWND client, UINT msg, WPARAM wp, LPARAM lp);
+LRESULT DefFrameProcW(HWND wnd, HWND client, UINT msg, WPARAM wp, LPARAM lp);
+BOOL TranslateMDISysAccel(HWND client, LPMSG msg);
+HWND CreateMDIWindowA(LPCSTR class_name, LPCSTR title, DWORD style, int x,
+                      int y, int w, int h, HWND client, HINSTANCE inst,
+                      LPARAM param);
+HWND CreateMDIWindowW(LPCWSTR class_name, LPCWSTR title, DWORD style, int x,
+                      int y, int w, int h, HWND client, HINSTANCE inst,
+                      LPARAM param);
 LRESULT CallWindowProcW(WNDPROC proc, HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT SendMessageW(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT SendDlgItemMessageW(HWND dlg, int id, UINT msg, WPARAM wp, LPARAM lp);

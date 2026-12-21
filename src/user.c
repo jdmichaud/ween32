@@ -277,6 +277,7 @@ static void ensure_builtins(void)
     register_builtin("BUTTON", button_proc, CS_DBLCLKS);
     register_builtin("STATIC", static_proc, 0);
     ween_register_controls();
+    ween_register_mdi();
 }
 
 /* Window text grows to fit. It used to be a fixed 128 bytes that truncated in
@@ -1110,6 +1111,17 @@ HWND ween_create_window(DWORD ex_style, LPCSTR class_name, LPCSTR window_name,
     ween_damage_all(wnd);
     if (wnd->parent)
         ween_damage_all(wnd);
+    /* A document made in a window of documents: it counts among them, is
+     * maximised if it asks to be, and becomes the active one. */
+    if (wnd->parent && wnd->parent->mdi_client &&
+        (ex_style & WS_EX_MDICHILD)) {
+        wnd->parent->mdi_made++;
+        if (style & WS_MAXIMIZE)
+            ween_maximize(wnd);
+        else if (style & WS_MINIMIZE)
+            ween_minimize(wnd);
+        ween_mdi_adopt(wnd->parent, wnd);
+    }
     return wnd;
 }
 
@@ -1118,6 +1130,9 @@ BOOL DestroyWindow(HWND wnd)
     if (!wnd || wnd->destroyed)
         return FALSE;
     wnd->destroyed = 1;
+    /* the active document going: the next one becomes active first */
+    if (wnd->parent && wnd->parent->mdi_client)
+        ween_mdi_forget(wnd->parent, wnd);
 
     while (wnd->first_child) {
         struct ween_wnd *c = wnd->first_child;
@@ -4594,7 +4609,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
              * documents overlap, and the one pressed comes to the front. */
             for (struct ween_wnd *c = captioned_child_of(child); c;
                  c = captioned_child_of(c->parent))
-                if (c->parent->first_child != c)
+                if (!ween_mdi_pressed(c) && c->parent->first_child != c)
                     SetWindowPos(c, HWND_TOP, 0, 0, 0, 0,
                                  SWP_NOMOVE | SWP_NOSIZE);
             if (child != top && ween_has_caption(child) && ch != HTCLIENT) {
@@ -5280,8 +5295,9 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         /* A child is drawn as its top-level window is, until the window of
          * documents it is in says which of its children is the active one. */
         struct ween_wnd *self = ween_top_level(wnd);
-        int active = self == g_active ||
-                     (g_active && ween_top_level(g_active) == self);
+        int active = (self == g_active ||
+                      (g_active && ween_top_level(g_active) == self)) &&
+                     ween_mdi_caption_active(wnd);
         ween_classic_caption(s, bx + frame, by + frame, wnd->w - 2 * frame,
                              cap - 1,
                              icon_w, buttons_w, active);
@@ -5413,6 +5429,11 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:
         DestroyWindow(wnd);
         return 0;
+    case WM_NCACTIVATE:
+        /* the caption is drawn again, active or not; TRUE lets the change
+         * go on */
+        InvalidateRect(wnd, NULL, TRUE);
+        return TRUE;
 
     case WM_SETTEXT:
         /* A window keeps the text it is sent, as DefWindowProc does in
