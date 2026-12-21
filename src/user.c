@@ -438,13 +438,23 @@ int ween_menu_bar_height(const struct ween_wnd *w)
     return w->menu ? ween_ncm(WEEN_NC_MENU) : 0;
 }
 
+/* The sunken edge WS_EX_CLIENTEDGE puts round the client area of a window
+ * with a caption, inside its frame and under its caption and menu: two
+ * lines, as round a control (ween_border_width has those). An icon is a
+ * caption and nothing under it, so it has none. */
+static int caption_client_edge(const struct ween_wnd *w)
+{
+    return (w->ex_style & WS_EX_CLIENTEDGE) && !w->minimized ? 2 : 0;
+}
+
 /* Client origin within the window's own rectangle. */
 static void own_client_origin(const struct ween_wnd *w, int *ox, int *oy)
 {
     if (ween_has_caption(w)) {
-        *ox = ween_frame_width(w);
+        int edge = caption_client_edge(w);
+        *ox = ween_frame_width(w) + edge;
         *oy = ween_frame_width(w) + ween_caption_height(w) +
-              ween_menu_bar_height(w);
+              ween_menu_bar_height(w) + edge;
     } else {
         *ox = ween_border_width(w);
         *oy = ween_border_width(w);
@@ -469,7 +479,9 @@ void ween_nc_insets(const struct ween_wnd *w, int *lead_x, int *lead_y,
                     int *trail)
 {
     own_client_origin(w, lead_x, lead_y);
-    *trail = ween_has_caption(w) ? ween_frame_width(w) : ween_border_width(w);
+    *trail = ween_has_caption(w)
+                 ? ween_frame_width(w) + caption_client_edge(w)
+                 : ween_border_width(w);
 }
 
 /* The menu a window wears from now on. What was there is *not* destroyed:
@@ -777,12 +789,12 @@ BOOL SystemParametersInfoA(UINT action, UINT param, LPVOID out, UINT win_ini)
 
 BOOL AdjustWindowRectEx(LPRECT rect, DWORD style, BOOL menu, DWORD ex_style)
 {
-    (void)ex_style;
     if (!rect)
         return FALSE;
     if ((style & WS_CAPTION) == WS_CAPTION && !(style & WS_CHILD)) {
         int frame = ween_ncm((style & WS_THICKFRAME) ? WEEN_NC_SIZEFRAME
-                                                     : WEEN_NC_FRAME);
+                                                     : WEEN_NC_FRAME) +
+                    ((ex_style & WS_EX_CLIENTEDGE) ? 2 : 0);
         rect->left -= frame;
         rect->right += frame;
         rect->top -= frame +
@@ -807,8 +819,9 @@ BOOL GetClientRect(HWND wnd, LPRECT rect)
     own_client_origin(wnd, &ox, &oy);
     rect->left = 0;
     rect->top = 0;
-    int trail = ween_has_caption(wnd) ? ween_frame_width(wnd)
-                                      : ween_border_width(wnd);
+    int trail = ween_has_caption(wnd)
+                    ? ween_frame_width(wnd) + caption_client_edge(wnd)
+                    : ween_border_width(wnd);
     rect->right = wnd->w - ox - trail;
     rect->bottom = wnd->h - oy - trail;
     /* A window's own scroll bars live outside the client area, which is why
@@ -1278,7 +1291,11 @@ static void child_tell_size(struct ween_wnd *child)
 static void child_fit(struct ween_wnd *child)
 {
     RECT pr;
-    int frame = ween_has_caption(child) ? ween_frame_width(child) : 0;
+    /* everything outside its client area is out of sight: the frame, the
+     * caption and the sunken edge of the client area */
+    int frame = ween_has_caption(child)
+                    ? ween_frame_width(child) + caption_client_edge(child)
+                    : 0;
     int cap = ween_has_caption(child) ? ween_caption_height(child) : 0;
     GetClientRect(child->parent, &pr);
     MoveWindow(child, -frame, -frame - cap, pr.right + 2 * frame,
@@ -3342,11 +3359,23 @@ BOOL TranslateMessage(const MSG *msg)
 /* Whether `c` lets the mouse through at (x, y) of its top-level window: it
  * answers HTTRANSPARENT to WM_NCHITTEST, which carries the point on the
  * screen, as in win32. */
+static LRESULT nc_hit(struct ween_wnd *c, int x, int y);
+
 static int lets_through(struct ween_wnd *c, int x, int y)
 {
-    struct ween_wnd *top = ween_top_level(c);
-    LPARAM at = MAKELPARAM((WORD)(top->x + x), (WORD)(top->y + y));
-    return SendMessageA(c, WM_NCHITTEST, 0, at) == HTTRANSPARENT;
+    return nc_hit(c, x, y) == HTTRANSPARENT;
+}
+
+/* Asks `c` what part of it is at (x, y) of its top-level window.
+ * WM_NCHITTEST carries the point on the screen, as in win32, whoever
+ * asks: a window that answers for itself turns it into its own
+ * coordinates with ScreenToClient. */
+static LRESULT nc_hit(struct ween_wnd *c, int x, int y)
+{
+    int ox = 0, oy = 0;
+    ween_window_origin(ween_top_level(c), &ox, &oy);
+    return SendMessageA(c, WM_NCHITTEST, 0,
+                        MAKELPARAM((WORD)(ox + x), (WORD)(oy + y)));
 }
 
 /* The window under a point inside `parent`, however deep, or NULL. The first
@@ -3646,8 +3675,7 @@ static void apply_cursor(struct ween_wnd *top, struct ween_wnd *under, int x,
      * which message asked -- an application that has a cursor of its own
      * answers only for HTCLIENT, and would sit on its hands if this said
      * nothing. */
-    LRESULT hit = SendMessageA(under, WM_NCHITTEST, 0,
-                               MAKELPARAM((WORD)x, (WORD)y));
+    LRESULT hit = nc_hit(under, x, y);
     SendMessageA(under, WM_SETCURSOR, (WPARAM)under,
                  MAKELPARAM((WORD)hit, WM_MOUSEMOVE));
     img = ween_cursor_of(g_cursor_override_img);
@@ -4582,8 +4610,7 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
             last_y = ev->y;
             last_top = top;
         }
-        hit = SendMessageA(top, WM_NCHITTEST, 0,
-                           MAKELPARAM((WORD)ev->x, (WORD)ev->y));
+        hit = nc_hit(top, ev->x, ev->y);
         if (hit == HTMENU)
             nc_track_menu(top, ev);
         else if (hit == HTCAPTION && !top->maximized)
@@ -4600,10 +4627,8 @@ static void pump_event(struct ween_wnd *top, const ween_event *ev)
             /* a child can claim a sizing corner too: that is what the status
              * bar's grip is */
             struct ween_wnd *child = child_at(top, ev->x, ev->y);
-            LRESULT ch = child != top
-                             ? SendMessageA(child, WM_NCHITTEST, 0,
-                                            MAKELPARAM((WORD)ev->x, (WORD)ev->y))
-                             : HTCLIENT;
+            LRESULT ch = child != top ? nc_hit(child, ev->x, ev->y)
+                                      : HTCLIENT;
             /* **A press anywhere in a child with a caption raises it** above
              * its siblings, its own children included: the windows of
              * documents overlap, and the one pressed comes to the front. */
@@ -5131,7 +5156,14 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (!ween_has_caption(wnd))
             return HTCLIENT;
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
-        /* the point comes in the coordinates of the top-level window */
+        /* the point comes on the screen: first into the top-level window,
+         * then into this one */
+        {
+            int ox = 0, oy = 0;
+            ween_window_origin(ween_top_level(wnd), &ox, &oy);
+            x -= ox;
+            y -= oy;
+        }
         if (wnd->parent) {
             int bx, by;
             ween_window_pos(wnd, &bx, &by);
@@ -5187,6 +5219,16 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (y < frame + ween_caption_height(wnd) && y >= frame && x >= frame &&
             x < wnd->w - frame)
             return HTCAPTION;
+        if (caption_client_edge(wnd)) {
+            /* the sunken edge round the client area is nobody's to press */
+            int cox, coy, edge = caption_client_edge(wnd);
+            own_client_origin(wnd, &cox, &coy);
+            if (x >= frame && x < wnd->w - frame && y >= coy - edge &&
+                y < wnd->h - frame &&
+                (x < cox || y < coy || x >= wnd->w - frame - edge ||
+                 y >= wnd->h - frame - edge))
+                return HTBORDER;
+        }
         return HTCLIENT;
     }
 
@@ -5236,6 +5278,16 @@ LRESULT DefWindowProcA(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                           NULL);
         if (!ween_has_caption(wnd))
             return 0;
+        if (caption_client_edge(wnd)) {
+            /* the sunken edge round the client area and the window's own
+             * scroll bars */
+            int cox, coy, f = ween_frame_width(wnd);
+            int edge = caption_client_edge(wnd);
+            own_client_origin(wnd, &cox, &coy);
+            ween_classic_edge(s, bx + cox - edge, by + coy - edge,
+                              wnd->w - f - cox + edge, wnd->h - f - coy + edge,
+                              EDGE_SUNKEN, BF_RECT, NULL);
+        }
         /* caption gradient + title (bold, as Win2k captions were) + close */
         int frame = ween_frame_width(wnd);
         int cap = ween_caption_height(wnd);

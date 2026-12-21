@@ -8827,12 +8827,13 @@ static LRESULT status_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_NCHITTEST: {
         /* the grip in the corner resizes the window, as it does in win32 */
         RECT cr;
-        int ox, oy, x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+        POINT at = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (!(wnd->style & SBARS_SIZEGRIP))
             return HTCLIENT;
         GetClientRect(wnd, &cr);
-        ween_client_origin(wnd, &ox, &oy);
-        if (x - ox >= cr.right - 15 && y - oy >= cr.bottom - 15)
+        /* the point comes on the screen */
+        ScreenToClient(wnd, &at);
+        if (at.x >= cr.right - 15 && at.y >= cr.bottom - 15)
             return HTBOTTOMRIGHT;
         return HTCLIENT;
     }

@@ -1669,6 +1669,7 @@ BOOL GetScrollInfo(HWND wnd, int bar, SCROLLINFO *si);
 #define HTBOTTOM 15
 #define HTBOTTOMLEFT 16
 #define HTBOTTOMRIGHT 17
+#define HTBORDER 18
 #define HTCLOSE 20
 #define HTHELP 21
 #define HTMINBUTTON 8

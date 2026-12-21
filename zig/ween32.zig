@@ -488,6 +488,7 @@ pub fn CreateWindowA(class_name: LPCSTR, window_name: ?LPCSTR, style: DWORD, x: 
 pub extern fn DestroyWindow(wnd: HWND) callconv(.c) BOOL;
 pub extern fn ShowWindow(wnd: HWND, cmd: c_int) callconv(.c) BOOL;
 pub extern fn IsZoomed(wnd: HWND) callconv(.c) BOOL;
+pub extern fn IsIconic(wnd: HWND) callconv(.c) BOOL;
 pub extern fn SystemParametersInfoA(action: UINT, param: UINT, out: ?*anyopaque, win_ini: UINT) callconv(.c) BOOL;
 pub extern fn SetWindowTextA(wnd: HWND, text: LPCSTR) callconv(.c) BOOL;
 pub extern fn GetWindowTextA(wnd: HWND, out: LPSTR, max: c_int) callconv(.c) c_int;
@@ -1948,6 +1949,7 @@ pub const HTTOPRIGHT = 14;
 pub const HTBOTTOM = 15;
 pub const HTBOTTOMLEFT = 16;
 pub const HTBOTTOMRIGHT = 17;
+pub const HTBORDER = 18;
 pub const HTCLOSE = 20;
 pub const HTHELP = 21;
 pub const HTMINBUTTON = 8;

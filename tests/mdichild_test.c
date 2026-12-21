@@ -491,6 +491,78 @@ int main(void)
                 DestroyWindow(icon[i]);
     }
 
+    /* ---- the sunken edge of the client area, and where a hit test is -- */
+    {
+        /* a frame that is not at the corner of the screen: WM_NCHITTEST
+         * carries the point on the screen, as in win32 */
+        HWND far = CreateWindowExA(0, "weenframe", "far",
+                                   WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN |
+                                       WS_VISIBLE,
+                                   100, 60, 500, 400, NULL, NULL, NULL, NULL);
+        HWND edged = CreateWindowExA(WS_EX_CLIENTEDGE, "weendoc", "Edged",
+                                     WS_CHILD | WS_VISIBLE | DOC_STYLE, 20, 10,
+                                     W, H, far, NULL, NULL, NULL);
+        RECT cr, wr, pr;
+        POINT co = { 0, 0 }, fo = { 0, 0 };
+        ween_flush_paint();
+        GetClientRect(edged, &cr);
+        GetWindowRect(edged, &wr);
+        ClientToScreen(edged, &co);
+        ClientToScreen(far, &fo);
+        CHECK(cr.right == alone_client.right - 4 &&
+                  cr.bottom == alone_client.bottom - 4,
+              "WS_EX_CLIENTEDGE takes two pixels on each side of the client "
+              "area of a window with a caption");
+        CHECK(co.x - wr.left == 4 + 2 && co.y - wr.top == 4 + 19 + 2,
+              "inside the frame and under the caption");
+        {
+            /* the surface of the frame starts at its corner on the screen */
+            RECT fw;
+            GetWindowRect(far, &fw);
+            int sx = co.x - fw.left, sy = co.y - fw.top;
+            CHECK(at(far, sx - 2, sy + 20) == WEEN_SHADOW &&
+                      at(far, sx - 1, sy + 20) == WEEN_DKSHADOW &&
+                      at(far, sx + cr.right, sy + 20) == WEEN_FACE &&
+                      at(far, sx + cr.right + 1, sy + 20) == WEEN_WHITE,
+                  "the edge is sunken: shadow and dark at the left, face and "
+                  "white at the right");
+        }
+        CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                           MAKELPARAM(wr.left + 100, wr.top + 10)) == HTCAPTION,
+              "a point on the screen in its caption answers HTCAPTION");
+        CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                           MAKELPARAM(co.x - 1, co.y + 20)) == HTBORDER,
+              "the sunken edge HTBORDER");
+        CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                           MAKELPARAM(co.x, co.y)) == HTCLIENT,
+              "the first pixel of the client area HTCLIENT");
+        CHECK(SendMessageA(edged, WM_NCHITTEST, 0,
+                           MAKELPARAM(wr.right - 1, wr.top + 100)) == HTRIGHT,
+              "its right edge HTRIGHT");
+        /* a press in the client area arrives at the point pressed */
+        g_presses = 0;
+        {
+            /* an event comes in the coordinates of the top-level window */
+            RECT fw;
+            GetWindowRect(far, &fw);
+            mouse(WEEN_EV_MOUSE_DOWN, co.x - fw.left + 7, co.y - fw.top + 9);
+            mouse(WEEN_EV_MOUSE_UP, co.x - fw.left + 7, co.y - fw.top + 9);
+        }
+        pump();
+        CHECK(g_presses == 1 && g_press_x == 7 && g_press_y == 9,
+              "a press reaches the client area at its own coordinates");
+        /* maximised, the edge is out of sight with the frame */
+        ShowWindow(edged, SW_MAXIMIZE);
+        GetClientRect(edged, &cr);
+        GetClientRect(far, &pr);
+        co.x = co.y = 0;
+        ClientToScreen(edged, &co);
+        CHECK(cr.right == pr.right && cr.bottom == pr.bottom &&
+                  co.x == fo.x && co.y == fo.y,
+              "maximised, its client area is that of its parent");
+        DestroyWindow(far);
+    }
+
     free(want);
     DestroyWindow(frame);
     DestroyWindow(alone);
