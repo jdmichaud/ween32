@@ -1704,6 +1704,18 @@
       if ( error )
         goto Exit;
 
+      /* WIN2000: at a size where the cvt program turned the glyph   */
+      /* programs off, Windows 2000 draws a simple glyph from its    */
+      /* origin rounded to a whole pixel, while the outline it       */
+      /* reports, like the one returned here, starts at the exact    */
+      /* origin.  `lsb_delta' holds what the bitmap moves by.        */
+      if ( recurse_count == 0                                &&
+           !IS_HINTED( loader->load_flags )                  &&
+           loader->exec                                      &&
+           ( loader->exec->GS.instruct_control & 1 ) != 0    )
+        loader->glyph->lsb_delta =
+          loader->pp1.x - FT_PIX_ROUND( loader->pp1.x );
+
       FT_GlyphLoader_Add( gloader );
     }
 

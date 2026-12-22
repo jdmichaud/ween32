@@ -1,5 +1,5 @@
 diff --git a/src/truetype/ttgload.c b/src/truetype/ttgload.c
-index b656ccf..7275050 100644
+index b656ccf..1938c93 100644
 --- a/src/truetype/ttgload.c
 +++ b/src/truetype/ttgload.c
 @@ -15,6 +15,12 @@
@@ -84,6 +84,25 @@ index b656ccf..7275050 100644
            {
              /*
               * We round the horizontal offset only if there is hinting along
+@@ -1663,6 +1704,18 @@
+       if ( error )
+         goto Exit;
+ 
++      /* WIN2000: at a size where the cvt program turned the glyph   */
++      /* programs off, Windows 2000 draws a simple glyph from its    */
++      /* origin rounded to a whole pixel, while the outline it       */
++      /* reports, like the one returned here, starts at the exact    */
++      /* origin.  `lsb_delta' holds what the bitmap moves by.        */
++      if ( recurse_count == 0                                &&
++           !IS_HINTED( loader->load_flags )                  &&
++           loader->exec                                      &&
++           ( loader->exec->GS.instruct_control & 1 ) != 0    )
++        loader->glyph->lsb_delta =
++          loader->pp1.x - FT_PIX_ROUND( loader->pp1.x );
++
+       FT_GlyphLoader_Add( gloader );
+     }
+ 
 diff --git a/src/truetype/ttinterp.c b/src/truetype/ttinterp.c
 index 951891d..0d98376 100644
 --- a/src/truetype/ttinterp.c

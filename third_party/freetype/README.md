@@ -40,6 +40,7 @@ changes give the rounding of Windows 2000:
 | IUP, a point at the original place of both references | moves with the upper one | with the lower one |
 | Origin of a simple glyph | the bearing of `hmtx` | `xMin` of the glyph |
 | Offset of a component that asks for rounding, at a size where the font turned its glyph programs off (`INSTCTRL`) | rounded to a whole pixel | left as it is |
+| Place of a simple glyph whose `xMin` is not its left side bearing, at a size where the font turned its glyph programs off | the bitmap is drawn from the origin rounded to a whole pixel; the outline reported starts at the exact origin | bitmap and outline both from the exact origin. Changed: the outline is as before and `lsb_delta` of the slot holds what the bitmap moves by |
 
 Each rule was found by comparing the outlines `GetGlyphOutline` returns on
 Windows 2000 for Arial (regular, bold, italic, bold italic, 1 to 128

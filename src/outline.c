@@ -183,8 +183,14 @@ int ween_outline_draw(ween_outline *f, int ppem, unsigned glyph, ween_outline_gl
     int *ends = malloc(sizeof(int) * (size_t)o->n_contours);
     ween_scan_bitmap map = {0};
     if (!xs || !ys || !on || !ends) goto done;
+    /* Where the font turned its glyph programs off (Arial under 7
+     * pixels), Windows draws a simple glyph from its origin rounded to a
+     * whole pixel, not from the exact origin the outline starts at:
+     * FreeType says how far that moves it (third_party/freetype). The
+     * plus sign of Arial Italic at 6 pixels is 13/64 further left. */
+    long shift = f->face->glyph->lsb_delta;
     for (int i = 0; i < n; i++) {
-        xs[i] = o->points[i].x;
+        xs[i] = o->points[i].x + shift;
         ys[i] = o->points[i].y;
         on[i] = FT_CURVE_TAG(o->tags[i]) == FT_CURVE_TAG_ON;
     }
