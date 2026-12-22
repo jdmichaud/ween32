@@ -6,7 +6,9 @@
  *  - a pixel is lit when its centre is inside the outline (non-zero
  *    winding) or on it;
  *  - a span that holds no centre is a drop-out: it lights the pixel at
- *    its left (below, for a column) when neither neighbour is lit;
+ *    its left (below, for a column) when neither neighbour is lit; a
+ *    pixel outside the box of the glyph (its extremes rounded to the
+ *    nearest pixel edge) gives way to the other one;
  *  - but not when it is a stub: on each side of its line, the outline
  *    must cross twice the three other sides of the square of the four
  *    centres around the span.
@@ -239,6 +241,9 @@ typedef struct Pass {
     ween_scan_bitmap *map;
     const Lines *own, *other;
     int rows, mode;
+    /* The box of the glyph in pixels: its extremes rounded to the nearest
+     * pixel edge. Columns box_x0 to box_x1 - 1, lines box_y0 to box_y1 - 1. */
+    long box_x0, box_x1, box_y0, box_y1;
 } Pass;
 
 static void fill_row(void *ctx, long k, double from, double to) {
@@ -269,6 +274,12 @@ static void dropout(void *ctx, long k, double from, double to) {
         double mid = (from + to) / 2;
         if (mid - (double)CENTRE(lo) > (double)CENTRE(hi) - mid) a = b;
     }
+    /* A pixel outside the box of the glyph gives way to the one inside. */
+    long first = p->rows ? p->box_x0 : p->box_y0, end = p->rows ? p->box_x1 : p->box_y1;
+    if (lo < first)
+        a = b;
+    else if (hi >= end)
+        a = p->rows ? cell(p->map, lo, k) : cell(p->map, k, lo);
     *a = 1;
 }
 
@@ -311,7 +322,8 @@ int ween_scan_convert(const long *xs, const long *ys, const unsigned char *on, c
     if (!out->bits) goto done;
     if (build(segs, n, 1, k0, out->rows, &rows) || build(segs, n, 0, i0, out->width, &cols)) goto done;
 
-    Pass pass = {out, &rows, &cols, 1, mode};
+    Pass pass = {out, &rows, &cols, 1, mode, floor_div(min_x + 32, 64), floor_div(max_x + 32, 64),
+                 floor_div(min_y + 32, 64), floor_div(max_y + 32, 64)};
     spans(&rows, fill_row, &pass);
     spans(&cols, ends_column, &pass);
     for (int i = 0; i < n; i++) {
@@ -322,7 +334,9 @@ int ween_scan_convert(const long *xs, const long *ys, const unsigned char *on, c
     }
     if (!(mode & WEEN_SCAN_NO_DROPOUTS)) {
         spans(&rows, dropout, &pass);
-        pass = (Pass){out, &cols, &rows, 0, mode};
+        pass.own = &cols;
+        pass.other = &rows;
+        pass.rows = 0;
         spans(&cols, dropout, &pass);
     }
     result = 0;

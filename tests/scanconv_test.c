@@ -48,6 +48,18 @@ static const char *one_contour(const long *xs, const long *ys, const unsigned ch
     return kept;
 }
 
+static const char *contours(const long *xs, const long *ys, const unsigned char *on, const int *ends, int count,
+                            int mode, int x0, int x1, int y0, int y1)
+{
+    static char kept[512];
+    ween_scan_bitmap m;
+    if (ween_scan_convert(xs, ys, on, ends, count, mode, &m))
+        return "error";
+    strcpy(kept, picture(&m, x0, x1, y0, y1));
+    ween_scan_free(&m);
+    return kept;
+}
+
 int main(void)
 {
     static const unsigned char on4[4] = { 1, 1, 1, 1 };
@@ -67,27 +79,57 @@ int main(void)
               "a centre on the outline is lit, on every side");
     }
     {
-        /* A stroke a quarter of a pixel wide between two columns of centres,
-         * four lines high: no centre is inside it. */
-        const long xs[4] = { 40, 40, 56, 56 }, ys[4] = { 0, 256, 256, 0 };
-        CHECK(!strcmp(one_contour(xs, ys, on4, 4, 0, 0, 1, 0, 3), "#./#./#./#."),
+        /* A stroke a quarter of a pixel wide and four lines high, between
+         * the columns of centres 1 and 2, with a block a pixel wide on each
+         * side (columns 0 and 4): no centre is inside the stroke. */
+        long xs[12] = { 0, 0, 64, 64, 256, 256, 320, 320, 104, 104, 120, 120 };
+        const long ys[12] = { 0, 256, 256, 0, 0, 256, 256, 0, 0, 256, 256, 0 };
+        static const unsigned char on12[12] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+        const int ends[3] = { 3, 7, 11 };
+        CHECK(!strcmp(contours(xs, ys, on12, ends, 3, 0, 0, 4, 0, 3), "##..#/##..#/##..#/##..#"),
               "a span without a centre lights the pixel at its left");
-        CHECK(!strcmp(one_contour(xs, ys, on4, 4, WEEN_SCAN_NO_DROPOUTS, 0, 1, 0, 3), "../../../.."),
+        CHECK(!strcmp(contours(xs, ys, on12, ends, 3, WEEN_SCAN_NO_DROPOUTS, 0, 4, 0, 3), "#...#/#...#/#...#/#...#"),
               "nothing without drop-out control");
-        CHECK(!strcmp(one_contour(xs, ys, on4, 4, WEEN_SCAN_NO_STUBS, 0, 1, 0, 3), "../#./#./.."),
+        CHECK(!strcmp(contours(xs, ys, on12, ends, 3, WEEN_SCAN_NO_STUBS, 0, 4, 0, 3), "#...#/##..#/##..#/#...#"),
               "the two ends of the stroke are stubs: the outline does not go on past them");
         /* Nearer the right column: the smart mode takes the nearest pixel. */
-        const long right[4] = { 72, 72, 88, 88 };
-        CHECK(!strcmp(one_contour(right, ys, on4, 4, WEEN_SCAN_SMART, 0, 1, 0, 3), ".#/.#/.#/.#"),
+        xs[8] = xs[9] = 136;
+        xs[10] = xs[11] = 152;
+        CHECK(!strcmp(contours(xs, ys, on12, ends, 3, WEEN_SCAN_SMART, 0, 4, 0, 3), "#.#.#/#.#.#/#.#.#/#.#.#"),
               "the smart mode lights the pixel nearest to the middle of the span");
-        CHECK(!strcmp(one_contour(right, ys, on4, 4, 0, 0, 1, 0, 3), "#./#./#./#."),
+        CHECK(!strcmp(contours(xs, ys, on12, ends, 3, 0, 0, 4, 0, 3), "##..#/##..#/##..#/##..#"),
               "the plain mode still lights the left one");
     }
     {
-        /* A flat stroke between two lines of centres: the columns see it. */
-        const long xs[4] = { 0, 0, 256, 256 }, ys[4] = { 40, 56, 56, 40 };
-        CHECK(!strcmp(one_contour(xs, ys, on4, 4, 0, 0, 3, 0, 1), "..../####"),
+        /* The same turned a quarter: a flat stroke between two lines. */
+        const long xs[12] = { 0, 0, 256, 256, 0, 0, 256, 256, 0, 0, 256, 256 };
+        const long ys[12] = { 0, 64, 64, 0, 256, 320, 320, 256, 104, 120, 120, 104 };
+        static const unsigned char on12[12] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+        const int ends[3] = { 3, 7, 11 };
+        CHECK(!strcmp(contours(xs, ys, on12, ends, 3, 0, 0, 3, 0, 4), "####/..../..../####/####"),
               "a column span without a centre lights the pixel below");
+    }
+    {
+        /* A stroke alone: the box of the glyph is rounded from 104 and
+         * 120, which leaves the pixel at the left outside it. */
+        const long xs[4] = { 104, 104, 120, 120 }, ys[4] = { 0, 256, 256, 0 };
+        CHECK(!strcmp(one_contour(xs, ys, on4, 4, 0, 0, 3, 0, 3), "..#./..#./..#./..#."),
+              "a pixel outside the box of the glyph gives way to the other one");
+    }
+    {
+        /* A frame a fifth of a pixel thick, from 104 to 520 (the box of
+         * the missing glyph of Arial at 13 pixels): each side lights the
+         * pixels inside the rounded box, columns 2 to 7 and lines 0 to 7. */
+        const long xs[8] = { 104, 104, 520, 520, 117, 507, 507, 117 };
+        const long ys[8] = { 0, 520, 520, 0, 13, 13, 507, 507 };
+        static const unsigned char on8[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+        const int ends[2] = { 3, 7 };
+        ween_scan_bitmap m;
+        CHECK(ween_scan_convert(xs, ys, on8, ends, 2, WEEN_SCAN_NO_STUBS, &m) == 0 &&
+                  !strcmp(picture(&m, 1, 8, -1, 8),
+                          "......../.######./.#....#./.#....#./.#....#./.#....#./.#....#./.#....#./.######./........"),
+              "a drop-out outside the box of the glyph lights the pixel inside it");
+        ween_scan_free(&m);
     }
     {
         /* Four control points and no point on the curve: a round dot. The
