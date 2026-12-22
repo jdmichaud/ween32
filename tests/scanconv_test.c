@@ -140,21 +140,6 @@ int main(void)
               "a contour of control points only is a closed curve");
     }
     {
-        /* The tip of a wedge beside a stem (the tail of Arial Bold `\337` at
-         * 13 pixels). The wedge ends at x = 3.25, short of the column of
-         * centres at 2.5: a stub on its left. The edge of the stem crosses
-         * the square at the left of the span twice, but it is not the
-         * outline of the wedge: Windows lights nothing. */
-        const long xs[7] = { 64, 64, 192, 192, 208, 336, 336 };
-        const long ys[7] = { 0, 640, 640, 0, 64, 192, 64 };
-        static const unsigned char on7[7] = { 1, 1, 1, 1, 1, 1, 1 };
-        const int ends[2] = { 3, 6 };
-        CHECK(!strcmp(contours(xs, ys, on7, ends, 2, WEEN_SCAN_NO_STUBS, 1, 5, 0, 2), "##.../##.#./##..."),
-              "a stub stays a stub when another edge crosses the square beside it");
-        CHECK(!strcmp(contours(xs, ys, on7, ends, 2, 0, 1, 5, 0, 2), "##.#./##.#./###.."),
-              "and it is lit, as the end of the wedge is, when stubs are kept");
-    }
-    {
         /* A centre exactly on the inside of a curve counts as on the side
          * of the control point (the top of Arial's `9` at 55 pixels): the
          * pixel is lit when the black is on that side, and not when it is

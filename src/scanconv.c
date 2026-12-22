@@ -12,9 +12,9 @@
  *    its left (below, for a column) when neither neighbour is lit; a
  *    pixel outside the box of the glyph (its extremes rounded to the
  *    nearest pixel edge) gives way to the other one;
- *  - but not when it is a stub: on each side of its line, the two edges
- *    of the span must go on, along the outline, out of the square of the
- *    four centres around the span, without coming back to the line.
+ *  - but not when it is a stub: on each side of its line, the outline
+ *    must cross twice the three other sides of the square of the four
+ *    centres around the span.
  */
 #include "scanconv.h"
 
@@ -24,14 +24,11 @@
 typedef struct Seg {
     long x0, y0, x1, y1, x2, y2; /* a line when !conic: (x0, y0) to (x2, y2) */
     int conic;
-    int prev, next; /* the segments before and after it on its contour */
 } Seg;
 
 typedef struct Cross {
     double pos;
     int dir;
-    int seg;  /* the segment that crosses */
-    double t; /* and where on it, 0 to 1 */
 } Cross;
 
 /* The crossings of the lines of one direction, line by line. */
@@ -86,8 +83,8 @@ static void add_curve(Seg *segs, int *n, Seg s) {
     long bx = (long)nearest(s.x1 * q + p * (s.x2 - s.x1), q);
     long mx = (long)nearest(s.x0 * q * q + 2 * p * q * (s.x1 - s.x0) + p * p * (s.x0 - 2 * s.x1 + s.x2), q * q);
     long my = (long)nearest(s.y0 * q * q + 2 * p * q * (s.y1 - s.y0) + p * p * (s.y0 - 2 * s.y1 + s.y2), q * q);
-    segs[(*n)++] = (Seg){s.x0, s.y0, ax, my, mx, my, 1, 0, 0};
-    segs[(*n)++] = (Seg){mx, my, bx, my, s.x2, s.y2, 1, 0, 0};
+    segs[(*n)++] = (Seg){s.x0, s.y0, ax, my, mx, my, 1};
+    segs[(*n)++] = (Seg){mx, my, bx, my, s.x2, s.y2, 1};
 }
 
 static int segments(const long *xs, const long *ys, const unsigned char *on, const int *ends, int contours,
@@ -98,7 +95,7 @@ static int segments(const long *xs, const long *ys, const unsigned char *on, con
     int n = 0, first = 0;
     if (!segs) return -1;
     for (int c = 0; c < contours; c++) {
-        int last = ends[c], count = last - first + 1, start = -1, ring = n;
+        int last = ends[c], count = last - first + 1, start = -1;
         long cx, cy, kx = 0, ky = 0, fx, fy;
         int have = 0;
         if (count >= 2) {
@@ -133,7 +130,7 @@ static int segments(const long *xs, const long *ys, const unsigned char *on, con
                 }
                 if (!is_on && have) {
                     long mx = middle(kx, px), my = middle(ky, py);
-                    add_curve(segs, &n, (Seg){cx, cy, kx, ky, mx, my, 1, 0, 0});
+                    add_curve(segs, &n, (Seg){cx, cy, kx, ky, mx, my, 1});
                     cx = mx;
                     cy = my;
                     kx = px;
@@ -144,18 +141,14 @@ static int segments(const long *xs, const long *ys, const unsigned char *on, con
                     have = 1;
                 } else {
                     if (have)
-                        add_curve(segs, &n, (Seg){cx, cy, kx, ky, px, py, 1, 0, 0});
+                        add_curve(segs, &n, (Seg){cx, cy, kx, ky, px, py, 1});
                     else if (cx != px || cy != py)
-                        segs[n++] = (Seg){cx, cy, cx, cy, px, py, 0, 0, 0};
+                        segs[n++] = (Seg){cx, cy, cx, cy, px, py, 0};
                     cx = px;
                     cy = py;
                     have = 0;
                 }
             }
-        }
-        for (int i = ring; i < n; i++) {
-            segs[i].prev = i == ring ? n - 1 : i - 1;
-            segs[i].next = i == n - 1 ? ring : i + 1;
         }
         first = last + 1;
     }
@@ -165,7 +158,7 @@ static int segments(const long *xs, const long *ys, const unsigned char *on, con
 
 /* Appends the crossings of `s` with the line coordinate == c. `rows`:
  * the line is y == c and positions are x; otherwise x == c and y. */
-static int cross_one(const Seg *s, int index, long c, int rows, Cross *out) {
+static int cross_one(const Seg *s, long c, int rows, Cross *out) {
     long a0 = rows ? s->x0 : s->y0, b0 = rows ? s->y0 : s->x0;
     long a1 = rows ? s->x1 : s->y1, b1 = rows ? s->y1 : s->x1;
     long a2 = rows ? s->x2 : s->y2, b2 = rows ? s->y2 : s->x2;
@@ -175,8 +168,6 @@ static int cross_one(const Seg *s, int index, long c, int rows, Cross *out) {
         if (b0 == b2 || c < lo || c >= hi) return 0;
         /* one division: exact when the crossing is at a whole 1/64 */
         out[n].pos = (double)(a0 * (b2 - b0) + (c - b0) * (a2 - a0)) / (double)(b2 - b0);
-        out[n].seg = index;
-        out[n].t = (double)(c - b0) / (double)(b2 - b0);
         out[n++].dir = b2 > b0 ? 1 : -1;
         return n;
     }
@@ -207,8 +198,6 @@ static int cross_one(const Seg *s, int index, long c, int rows, Cross *out) {
         double bulge = out[n].pos - ((double)a0 + ((double)a2 - (double)a0) * t);
         if (bulge > 1e-9) out[n].pos -= 1e-6;
         else if (bulge < -1e-9) out[n].pos += 1e-6;
-        out[n].seg = index;
-        out[n].t = t;
         out[n++].dir = slope > 0 ? 1 : -1;
     }
     return n;
@@ -248,12 +237,22 @@ static int build(const Seg *segs, int n, int rows, int first, int count, Lines *
             if (v1 > hi) hi = v1;
             if (v2 > hi) hi = v2;
             if (c < lo || c > hi) continue;
-            used += cross_one(&segs[i], i, c, rows, out->all + used);
+            used += cross_one(&segs[i], c, rows, out->all + used);
         }
         qsort(out->all + out->start[k], (size_t)(used - out->start[k]), sizeof(Cross), by_pos);
     }
     out->start[count] = used;
     return 0;
+}
+
+/* Crossings of the line `k` strictly between the centres `a` and `b`. */
+static int between(const Lines *lines, long k, long a, long b) {
+    if (k < lines->first || k >= lines->first + lines->count) return 0;
+    int n = 0;
+    double lo = (double)CENTRE(a), hi = (double)CENTRE(b);
+    for (int i = lines->start[k - lines->first]; i < lines->start[k - lines->first + 1]; i++)
+        if (lines->all[i].pos > lo && lines->all[i].pos < hi) n++;
+    return n;
 }
 
 static unsigned char *cell(ween_scan_bitmap *m, long i, long k) {
@@ -266,113 +265,48 @@ static unsigned char *cell(ween_scan_bitmap *m, long i, long k) {
 }
 
 /* Calls `fn` for each span (from, to) of each line. */
-typedef void SpanFn(void *ctx, long k, const Cross *from, const Cross *to);
+typedef void SpanFn(void *ctx, long k, double from, double to);
 static void spans(const Lines *lines, SpanFn *fn, void *ctx) {
     for (int k = 0; k < lines->count; k++) {
         int winding = 0;
-        const Cross *from = 0;
+        double from = 0;
         for (int i = lines->start[k]; i < lines->start[k + 1]; i++) {
-            if (winding == 0) from = &lines->all[i];
+            if (winding == 0) from = lines->all[i].pos;
             winding += lines->all[i].dir;
-            if (winding == 0) fn(ctx, lines->first + k, from, &lines->all[i]);
+            if (winding == 0) fn(ctx, lines->first + k, from, lines->all[i].pos);
         }
     }
 }
 
 typedef struct Pass {
     ween_scan_bitmap *map;
-    const Seg *segs;
-    int count; /* of segs */
+    const Lines *own, *other;
     int rows, mode;
     /* The box of the glyph in pixels: its extremes rounded to the nearest
      * pixel edge. Columns box_x0 to box_x1 - 1, lines box_y0 to box_y1 - 1. */
     long box_x0, box_x1, box_y0, box_y1;
 } Pass;
 
-static void fill_row(void *ctx, long k, const Cross *from, const Cross *to) {
+static void fill_row(void *ctx, long k, double from, double to) {
     Pass *p = ctx;
-    for (long i = centre_ceil(from->pos); i <= centre_floor(to->pos); i++) *cell(p->map, i, k) = 1;
+    for (long i = centre_ceil(from); i <= centre_floor(to); i++) *cell(p->map, i, k) = 1;
 }
 
 /* The ends of the column spans that are at a centre: on the outline. */
-static void ends_column(void *ctx, long i, const Cross *from, const Cross *to) {
+static void ends_column(void *ctx, long i, double from, double to) {
     Pass *p = ctx;
-    if (fmod(from->pos - 32.0, 64.0) == 0) *cell(p->map, i, centre_floor(from->pos)) = 1;
-    if (fmod(to->pos - 32.0, 64.0) == 0) *cell(p->map, i, centre_floor(to->pos)) = 1;
+    if (fmod(from - 32.0, 64.0) == 0) *cell(p->map, i, centre_floor(from)) = 1;
+    if (fmod(to - 32.0, 64.0) == 0) *cell(p->map, i, centre_floor(to)) = 1;
 }
 
-/* The roots of q2 t^2 + q1 t + q0 == 0, a root that only touches left
- * out. Returns their number. */
-static int roots_of(double q2, double q1, double q0, double *roots) {
-    if (q2 == 0) {
-        if (q1 == 0) return 0;
-        roots[0] = -q0 / q1;
-        return 1;
-    }
-    double disc = q1 * q1 - 4 * q2 * q0;
-    if (disc <= 0) return 0;
-    double r = sqrt(disc);
-    roots[0] = (-q1 - r) / (2 * q2);
-    roots[1] = (-q1 + r) / (2 * q2);
-    return 2;
-}
-
-/* Follows the outline from the crossing `from` of the line `k`, on the
- * side `side` of that line (1 above, -1 below). Returns 1 when the
- * outline leaves the square between the centres `lo` and `hi` through one
- * of its three other sides, and 0 when it comes back to the line first:
- * the span is then the tip of a stub on that side. */
-static int goes_on(const Pass *p, const Cross *from, long k, int side, long lo, long hi) {
-    const double line = (double)CENTRE(k), far = line + 64.0 * side;
-    const double a_lo = (double)CENTRE(lo), a_hi = (double)CENTRE(hi);
-    const int step = from->dir == side ? 1 : -1;
-    int at = from->seg;
-    double t0 = from->t;
-    for (int walked = 0; walked <= p->count; walked++) {
-        const Seg *s = &p->segs[at];
-        /* a: along the line, b: across it; each q2 t^2 + q1 t + q0 */
-        const double a0 = (double)(p->rows ? s->x0 : s->y0), b0 = (double)(p->rows ? s->y0 : s->x0);
-        const double a1 = (double)(p->rows ? s->x1 : s->y1), b1 = (double)(p->rows ? s->y1 : s->x1);
-        const double a2 = (double)(p->rows ? s->x2 : s->y2), b2 = (double)(p->rows ? s->y2 : s->x2);
-        const double aq2 = s->conic ? a0 - 2 * a1 + a2 : 0, aq1 = s->conic ? 2 * (a1 - a0) : a2 - a0;
-        const double bq2 = s->conic ? b0 - 2 * b1 + b2 : 0, bq1 = s->conic ? 2 * (b1 - b0) : b2 - b0;
-        /* the first of: back to the line, the far side, the side at lo, the side at hi */
-        const double q2[4] = {bq2, bq2, aq2, aq2}, q1[4] = {bq1, bq1, aq1, aq1};
-        const double q0[4] = {b0 - line, b0 - far, a0 - a_lo, a0 - a_hi};
-        double best = 2;
-        int kind = -1;
-        for (int j = 0; j < 4; j++) {
-            double roots[2];
-            int count = roots_of(q2[j], q1[j], q0[j], roots);
-            for (int i = 0; i < count; i++) {
-                double ahead = step * (roots[i] - t0);
-                if (roots[i] < 0 || roots[i] > 1 || ahead <= 1e-9 || ahead >= best) continue;
-                best = ahead;
-                kind = j;
-            }
-        }
-        if (kind == 0) return 0;
-        if (kind == 1) return 1;
-        if (kind > 1) {
-            /* out by a side: a stub all the same if it left on the wrong side of the line */
-            double t = t0 + step * best;
-            double b = b0 + (s->conic ? bq1 * t + bq2 * t * t : bq1 * t);
-            return (b - line) * side >= 0;
-        }
-        at = step > 0 ? s->next : s->prev;
-        t0 = step > 0 ? 0 : 1;
-    }
-    return 0;
-}
-
-static void dropout(void *ctx, long k, const Cross *from_cross, const Cross *to_cross) {
+static void dropout(void *ctx, long k, double from, double to) {
     Pass *p = ctx;
-    const double from = from_cross->pos, to = to_cross->pos;
     long lo = centre_floor(to), hi = centre_ceil(from);
     if (hi <= lo) return; /* the span holds a centre */
     if (p->mode & WEEN_SCAN_NO_STUBS) {
-        for (int side = -1; side <= 1; side += 2)
-            if (!goes_on(p, from_cross, k, side, lo, hi) || !goes_on(p, to_cross, k, side, lo, hi)) return;
+        int up = between(p->own, k + 1, lo, hi) + between(p->other, lo, k, k + 1) + between(p->other, hi, k, k + 1);
+        int down = between(p->own, k - 1, lo, hi) + between(p->other, lo, k - 1, k) + between(p->other, hi, k - 1, k);
+        if (up < 2 || down < 2) return;
     }
     unsigned char *a = p->rows ? cell(p->map, lo, k) : cell(p->map, k, lo);
     unsigned char *b = p->rows ? cell(p->map, hi, k) : cell(p->map, k, hi);
@@ -418,7 +352,7 @@ int ween_scan_convert(const long *xs, const long *ys, const unsigned char *on, c
             if (vy[j] > max_y) max_y = vy[j];
         }
     }
-    /* two lines of margin around the outline */
+    /* two lines of margin: the stub test reads the lines beside a span */
     int i0 = (int)floor_div(min_x - 32, 64) - 2, i1 = (int)floor_div(max_x - 32 + 63, 64) + 2;
     int k0 = (int)floor_div(min_y - 32, 64) - 2, k1 = (int)floor_div(max_y - 32 + 63, 64) + 2;
     out->left = i0;
@@ -429,7 +363,7 @@ int ween_scan_convert(const long *xs, const long *ys, const unsigned char *on, c
     if (!out->bits) goto done;
     if (build(segs, n, 1, k0, out->rows, &rows) || build(segs, n, 0, i0, out->width, &cols)) goto done;
 
-    Pass pass = {out, segs, n, 1, mode, floor_div(min_x + 32, 64), floor_div(max_x + 32, 64),
+    Pass pass = {out, &rows, &cols, 1, mode, floor_div(min_x + 32, 64), floor_div(max_x + 32, 64),
                  floor_div(min_y + 32, 64), floor_div(max_y + 32, 64)};
     spans(&rows, fill_row, &pass);
     spans(&cols, ends_column, &pass);
@@ -441,6 +375,8 @@ int ween_scan_convert(const long *xs, const long *ys, const unsigned char *on, c
     }
     if (!(mode & WEEN_SCAN_NO_DROPOUTS)) {
         spans(&rows, dropout, &pass);
+        pass.own = &cols;
+        pass.other = &rows;
         pass.rows = 0;
         spans(&cols, dropout, &pass);
     }
