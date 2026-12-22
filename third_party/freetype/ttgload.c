@@ -1708,13 +1708,15 @@
       /* programs off, Windows 2000 draws a simple glyph from its    */
       /* origin rounded to a whole pixel, while the outline it       */
       /* reports, like the one returned here, starts at the exact    */
-      /* origin.  `lsb_delta' holds what the bitmap moves by.        */
+      /* origin.  `lsb_delta' holds what the bitmap moves by.  A     */
+      /* half goes down: the star of Arial Italic at 6 pixels has    */
+      /* its origin at -32.2/64 and is drawn from -1.                */
       if ( recurse_count == 0                                &&
            !IS_HINTED( loader->load_flags )                  &&
            loader->exec                                      &&
            ( loader->exec->GS.instruct_control & 1 ) != 0    )
         loader->glyph->lsb_delta =
-          loader->pp1.x - FT_PIX_ROUND( loader->pp1.x );
+          loader->pp1.x - FT_PIX_FLOOR( loader->pp1.x + 31 );
 
       FT_GlyphLoader_Add( gloader );
     }
