@@ -139,6 +139,16 @@ static void invert_pixel(ween_surface *s, int x, int y)
     s->px[(long)y * s->w + x] ^= 0x00ffffffu;
 }
 
+/* A column inverted: a caret. The machine's caret is not painted in a colour,
+ * it inverts what it stands on, so where it lies over the stem of a letter
+ * the stem comes out white (Office's Insert Hyperlink, the caret before the
+ * B of "B5"). */
+void ween_surface_invert_vline(ween_surface *s, int x, int y, int h)
+{
+    for (int j = y; j < y + h; j++)
+        invert_pixel(s, x, j);
+}
+
 /* `phase` shifts which of the two chequers the dots fall on. The pattern is
  * laid on the coordinates of the window being drawn in, not of the surface it
  * lives in, so a window whose corner sits on an odd pixel needs the other

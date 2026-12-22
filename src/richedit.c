@@ -2949,8 +2949,8 @@ static void rich_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         int cx = rich_line_left(wnd, e, crow) +
                  rich_x_of(e, crow, e->caret - e->line[crow].start);
         if (cy >= cr.top && cy + e->line[crow].height <= cr.bottom)
-            ween_surface_vline(&top->surface, ox + cx, oy + cy,
-                               e->line[crow].height, WEEN_BLACK);
+            ween_surface_invert_vline(&top->surface, ox + cx, oy + cy,
+                                      e->line[crow].height);
     }
 
     /* The bars last, so a line long enough to reach one is covered by it.

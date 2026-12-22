@@ -1260,8 +1260,8 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
             RECT cr;
             GetClientRect(wnd, &cr);
             if (cy >= inset && (!multi || cy + line <= cr.bottom - inset))
-                ween_surface_vline(&top->surface, ox + cx, oy + cy, line,
-                                   WEEN_BLACK);
+                ween_surface_invert_vline(&top->surface, ox + cx, oy + cy,
+                                          line);
         }
     }
 
