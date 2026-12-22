@@ -183,9 +183,14 @@ by slant: an italic file serves the italic fonts, and a family without
 one is sheared as before.
 
 Measured against Windows 2000 with its own Arial, regular and bold, 9 to
-40 pixels: 36 glyphs of 13 952 differ, each by one pixel; every advance
-and every line metric is the same. Below 9 pixels about one glyph in six
-differs by a pixel or more.
+40 pixels: 24 glyphs of 13 952 differ, each by one pixel; every advance
+and every line metric is the same. At 2 to 8 pixels, the four styles:
+437 glyphs of 6 104 differ, 5 of them at 8 pixels.
+
+A font says at which sizes it wants drop-out control (`SCANCTRL`).
+Arial Bold wants none; Arial wants it up to 17 pixels, the italics up
+to 25. The font layer passes that to the scan converter: where the font
+wants none, a span without a centre lights nothing.
 
 FreeType is under the FreeType License (`third_party/freetype/FTL.TXT`),
 not MIT. A program built with the option must carry the notice of

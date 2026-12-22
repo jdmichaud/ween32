@@ -194,7 +194,12 @@ int ween_outline_draw(ween_outline *f, int ppem, unsigned glyph, ween_outline_gl
      * leaves in the tag of the first point; without one, what the
      * flags of the outline say. */
     int mode = 0;
-    if (o->tags[0] & FT_CURVE_TAG_HAS_SCANMODE) {
+    if (o->flags & FT_OUTLINE_IGNORE_DROPOUTS) {
+        /* The font turned drop-out control off at this size (SCANCTRL):
+         * Arial Bold at every size, Arial above 17 pixels. The tag of
+         * the first point still holds a scan type then. */
+        mode = WEEN_SCAN_NO_DROPOUTS;
+    } else if (o->tags[0] & FT_CURVE_TAG_HAS_SCANMODE) {
         mode = (unsigned char)o->tags[0] >> 5;
     } else {
         if (o->flags & FT_OUTLINE_IGNORE_DROPOUTS) mode |= WEEN_SCAN_NO_DROPOUTS;
