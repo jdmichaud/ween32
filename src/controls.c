@@ -8159,7 +8159,7 @@ static LRESULT updown_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             ween_classic_bevel(&top->surface, ox + left, oy + y, cr.right - left, h,
                                down);
             updown_arrow(&top->surface,
-                         ox + left + (cr.right - left) / 2 + (down ? 1 : 0),
+                         ox + left + (cr.right - left - 1) / 2 + (down ? 1 : 0),
                          oy + y + at + (down ? 1 : 0), !i, rows,
                          (wnd->style & WS_DISABLED) ? WEEN_SHADOW : WEEN_BLACK);
         }
