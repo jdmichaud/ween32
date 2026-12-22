@@ -39,12 +39,17 @@ changes give the rounding of Windows 2000:
 | IUP, between the references | one division for each point | a 16.16 scale computed once |
 | IUP, a point at the original place of both references | moves with the upper one | with the lower one |
 | Origin of a simple glyph | the bearing of `hmtx` | `xMin` of the glyph |
+| Offset of a component that asks for rounding, at a size where the font turned its glyph programs off (`INSTCTRL`) | rounded to a whole pixel | left as it is |
 
 Each rule was found by comparing the outlines `GetGlyphOutline` returns on
 Windows 2000 for Arial (regular, bold, italic, bold italic, 1 to 128
 pixels) with those of FreeType. With the changes, 39 outlines of 13 888
 differ for Arial regular and bold at 9 to 40 pixels, none by more than
 1/64 of a pixel and none in a way that changes a pixel.
+
+After a change to one of the three files, save `truetype.c` again
+(`touch`): `zig build` did not rebuild on a change of the files it
+includes (seen on 2026-12-22 with Zig 0.17.1).
 
 ## Changing the version of FreeType
 

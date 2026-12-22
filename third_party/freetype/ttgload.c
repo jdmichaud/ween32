@@ -1193,7 +1193,13 @@
           TT_Driver  driver = (TT_Driver)FT_FACE_DRIVER( face );
 
 
-          if ( IS_HINTED( loader->load_flags ) )
+          /* WIN2000: Windows 2000 rounds the offset also at a size   */
+          /* where the cvt program turned the glyph programs off      */
+          /* (INSTCTRL; Arial under 7 pixels): FreeType then loads    */
+          /* the glyph as unhinted and leaves the offset as it is.    */
+          if ( IS_HINTED( loader->load_flags )                        ||
+               ( loader->exec                                      &&
+                 ( loader->exec->GS.instruct_control & 1 ) != 0 ) )
           {
             /*
              * We round the horizontal offset only if there is hinting along
