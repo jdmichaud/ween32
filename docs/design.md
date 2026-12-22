@@ -140,6 +140,27 @@ LGPL); they carry their own license, not MIT. They are build-time embedded byte
 arrays in `fonts/*_ttf.h`; swap the files and regenerate (`xxd -i`) to use
 different metrics-compatible fonts.
 
+### Raster fonts a program adds
+
+A raster font of Windows (a `.FON` file, such as Small Fonts) has a few
+sizes and one weight. A program adds one as a TrueType file that holds
+only bitmap strikes and the private, empty table `rstr`. ween32 then
+treats the family as GDI treats a raster font:
+
+| Asked for | What is drawn |
+|---|---|
+| A size it has no strike for | The largest strike not above the size, else the smallest |
+| Bold | The strike drawn twice, the second time a pixel to the right. Each character is a pixel wider, and a text one pixel more (`tmOverhang` is 1) |
+| Italic | The strike sheared a pixel every two rows, from the bottom of its cell |
+
+The strikes of one family may be in several files. `tmInternalLeading`
+is what the height of the cell has over the height asked for, for every
+font.
+
+The size rule is win32 as Claude knows it; Small Fonts under Excel 2000
+agrees at its six sizes. The bold and italic rules are measured on Small
+Fonts 6 in Excel 2000.
+
 ### Fonts drawn from their outlines (optional)
 
 A program can add a TrueType font that carries no bitmap strikes

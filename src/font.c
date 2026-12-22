@@ -535,6 +535,10 @@ static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
          * above the baseline, which is the slant GDI shears a face by when
          * the font has no italic cut of its own. */
         int lean = italic ? (baseline - (top + row) + 2) / 4 : 0;
+        /* A raster font leans a pixel every two rows, from the bottom of
+         * its cell (Small Fonts 6 in italic, in Excel 2000). */
+        if (italic && f->raster)
+            lean = (baseline - f->descent - 1 - (top + row)) / 2;
         for (int col = 0; col < g.w; col++) {
             size_t bi = (size_t)(row * g.w + col);
             if ((g.bits[bi / 8] >> (7 - bi % 8)) & 1) {

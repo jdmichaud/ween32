@@ -192,6 +192,10 @@ typedef struct {
     int ascent;
     int descent;  /* negative, as in the font */
     int embolden; /* synthetic bold: overstrike 1px (weak bold strikes) */
+    int raster;   /* a raster font: bold and italic are made from the one
+                   * strike, as GDI makes them */
+    int overhang; /* a raster font struck twice: a text is a pixel wider
+                   * than its characters (tmOverhang) */
     /* A face that stands in for a bitmap-only font. GDI measures one of
      * those from its glyphs, not from an outline, so measuring and drawing
      * agree — which they do not for a scalable face like Tahoma. */

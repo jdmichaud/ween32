@@ -258,6 +258,9 @@ static void metrics_of(const ween_strike *f, int weight, int italic,
     tm->tmAscent = f->ascent;
     tm->tmDescent = -f->descent; /* the strike keeps it negative */
     tm->tmHeight = tm->tmAscent + tm->tmDescent;
+    /* What the height of the cell has over the height asked for. */
+    tm->tmInternalLeading = tm->tmHeight > f->ppem ? tm->tmHeight - f->ppem : 0;
+    tm->tmOverhang = f->overhang;
     tm->tmAveCharWidth = n ? (sum + n / 2) / n : 0;
     tm->tmMaxCharWidth = wide;
     tm->tmWeight = weight ? weight : FW_NORMAL;
@@ -895,6 +898,9 @@ BOOL GetTextExtentPoint32W(HDC dc, LPCWSTR text, int len, SIZE *size)
     } else {
         size->cx = ween_strike_text_width_w(f, text, len);
     }
+    /* The second strike of the last character of a raster font in bold. */
+    if (len > 0)
+        size->cx += f->overhang;
     size->cy = f->cell_h ? f->cell_h : f->ascent - f->descent;
     return TRUE;
 }

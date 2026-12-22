@@ -61,6 +61,7 @@ typedef struct {
     int nppems;
     int outline; /* no strikes: drawn from its outlines, at any size */
     int italic;
+    int raster; /* a raster font: any size and weight, from its nearest strike */
 } added_font;
 
 static added_font g_added[ADDED_MAX];
@@ -138,6 +139,10 @@ void *AddFontMemResourceEx(void *data, DWORD len, void *reserved, DWORD *count)
         a.italic = os2 + 64 <= len && (rd16be(ttf + os2 + 62) & 1);
     }
     a.weight = (int)rd16be(ttf + os2 + 4);
+    /* The private table `rstr` (empty) says the strikes are a raster font of
+     * Windows, a .FON file: GDI draws any size of such a face with the
+     * strike nearest to it, and makes its bold and its italic itself. */
+    a.raster = eblc && table_of(ttf, len, "rstr");
     unsigned long strikes = eblc ? rd32be(ttf + eblc + 4) : 0;
     for (unsigned long k = 0; k < strikes && a.nppems < ADDED_PPEMS; k++) {
         size_t at = eblc + 8 + k * 48 + 45; /* ppemY */
@@ -180,7 +185,7 @@ static const added_font *added_for(const char *face, int weight, int italic, int
     for (int i = g_nadded - 1; i >= 0; i--) {
         const added_font *a = &g_added[i];
         int has = a->outline;
-        if (!face || !a->family[0] || strcasecmp(a->family, face))
+        if (!face || !a->family[0] || strcasecmp(a->family, face) || a->raster)
             continue;
         if ((a->weight >= 550 ? 700 : 400) != want)
             continue;
@@ -196,19 +201,42 @@ static const added_font *added_for(const char *face, int weight, int italic, int
     return upright;
 }
 
-/* A strike of an added font, kept per font and size. */
-static const ween_strike *added_strike(const added_font *a, int ppem)
+/* The raster font added for a face, and in `use` the strike of it that
+ * draws a size: the largest not above the size, else its smallest (win32
+ * as Claude knows it; Small Fonts under Excel 2000 agrees at six sizes).
+ * The strikes of a face may be in several files. */
+static const added_font *raster_for(const char *face, int ppem, int *use)
+{
+    const added_font *best = NULL;
+    for (int i = g_nadded - 1; i >= 0; i--) {
+        const added_font *a = &g_added[i];
+        if (!face || !a->raster || !a->family[0] || strcasecmp(a->family, face))
+            continue;
+        for (int k = 0; k < a->nppems; k++) {
+            int p = a->ppems[k];
+            int better = !best || (*use > ppem ? p < *use : p <= ppem && p > *use);
+            if (better) {
+                best = a;
+                *use = p;
+            }
+        }
+    }
+    return best;
+}
+
+/* A strike of an added font, kept per font, size and overstrike. */
+static const ween_strike *added_strike(const added_font *a, int ppem, int embolden)
 {
     /* An outline font is asked for at many sizes (a zoom, a size box). */
     enum { KEPT = 256 };
     static struct {
         const added_font *font;
-        int ppem;
+        int ppem, embolden;
         ween_strike f;
     } kept[KEPT];
     static int count;
     for (int i = 0; i < count; i++)
-        if (kept[i].font == a && kept[i].ppem == ppem)
+        if (kept[i].font == a && kept[i].ppem == ppem && kept[i].embolden == embolden)
             return &kept[i].f;
     if (count == KEPT)
         return NULL;
@@ -217,6 +245,10 @@ static const ween_strike *added_strike(const added_font *a, int ppem)
         return NULL;
     kept[count].font = a;
     kept[count].ppem = ppem;
+    kept[count].embolden = embolden;
+    kept[count].f.embolden = embolden;
+    kept[count].f.raster = a->raster;
+    kept[count].f.overhang = embolden && a->raster;
     return &kept[count++].f;
 }
 
@@ -227,7 +259,7 @@ const ween_strike *ween_gui_font(void)
     static int generation = -1;
     if (generation != g_generation) {
         const added_font *a = added_for("Tahoma", 400, 0, gui_ppem());
-        const ween_strike *s = a ? added_strike(a, gui_ppem()) : NULL;
+        const ween_strike *s = a ? added_strike(a, gui_ppem(), 0) : NULL;
         generation = g_generation;
         if (s) {
             f = *s;
@@ -321,9 +353,16 @@ const ween_strike *ween_font_create_styled(const char *face, int height, int wei
     {
         /* A face the program added wins, at its own weight: no overstrike. */
         const added_font *a = added_for(face, weight, italic, ppem);
-        const ween_strike *s = a ? added_strike(a, ppem) : NULL;
+        const ween_strike *s = a ? added_strike(a, ppem, 0) : NULL;
         if (slanted)
             *slanted = s && a->italic;
+        if (s)
+            return s;
+        /* A raster font answers for every size, and for a bold or an italic
+         * it does not have: struck twice, and sheared by the caller. */
+        int use = 0;
+        a = raster_for(face, ppem, &use);
+        s = a ? added_strike(a, use, weight >= 550 && a->weight < 550) : NULL;
         if (s)
             return s;
     }
@@ -419,7 +458,7 @@ const ween_strike *ween_font_by_face(const char *face)
         return ween_gui_font();
     {
         const added_font *a = added_for(face, 400, 0, gui_ppem());
-        const ween_strike *s = a ? added_strike(a, gui_ppem()) : NULL;
+        const ween_strike *s = a ? added_strike(a, gui_ppem(), 0) : NULL;
         if (s)
             return s;
     }
@@ -474,7 +513,7 @@ const ween_strike *ween_gui_font_bold(void)
     if (generation != g_generation) {
         int ppem = gui_ppem();
         const added_font *a = added_for("Tahoma", 700, 0, ppem);
-        const ween_strike *s = a ? added_strike(a, ppem) : NULL;
+        const ween_strike *s = a ? added_strike(a, ppem, 0) : NULL;
         generation = g_generation;
         if (s) {
             f = *s;
