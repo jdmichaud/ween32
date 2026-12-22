@@ -30,6 +30,15 @@
             .url = "https://github.com/madler/zlib/archive/refs/tags/v1.3.2.tar.gz",
             .hash = "N-V-__8AAI4ANwDM8MWhHTUFLKfvLE_n2NQk6mh0sFDzhTqO",
         },
+        // FreeType, for the fonts drawn from their outlines: fetched only
+        // when the build asks for them (-Doutline-fonts=true). The tag is
+        // the one third_party/freetype was made from; the two move
+        // together (see its README.md).
+        .freetype_src = .{
+            .url = "https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz",
+            .hash = "N-V-__8AAKfbpwDOcw1K7-9qt7LCJxGYg5Du1WTMTb0VA_7p",
+            .lazy = true,
+        },
     },
     .paths = .{
         "build.zig",
@@ -38,6 +47,7 @@
         "src",
         "zig",
         "fonts",
+        "third_party",
         "LICENSE",
         "README.md",
     },

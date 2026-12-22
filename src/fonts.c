@@ -43,7 +43,12 @@ static int gui_ppem(void)
  * the face asked for, its weight (OS/2) is the nearer of 400 and 700 to the
  * weight asked for, and it carries a strike of exactly the size asked for.
  * Anything else falls to the built-in faces, as before. Programs that add
- * nothing see no change. */
+ * nothing see no change.
+ *
+ * A font without bitmap strikes is taken when the library draws outlines
+ * (ween_outline_fonts): it serves every size. It is then also chosen by
+ * its slant (OS/2 fsSelection): an italic file serves the italic fonts, and
+ * a face with no italic file is sheared when drawn, as before. */
 
 enum { ADDED_MAX = 16, ADDED_PPEMS = 8 };
 
@@ -54,6 +59,8 @@ typedef struct {
     int weight;
     int ppems[ADDED_PPEMS];
     int nppems;
+    int outline; /* no strikes: drawn from its outlines, at any size */
+    int italic;
 } added_font;
 
 static added_font g_added[ADDED_MAX];
@@ -122,10 +129,16 @@ void *AddFontMemResourceEx(void *data, DWORD len, void *reserved, DWORD *count)
     memset(&a, 0, sizeof a);
     size_t os2 = table_of(ttf, len, "OS/2");
     size_t eblc = table_of(ttf, len, "EBLC");
-    if (!family_of(ttf, len, a.family, sizeof a.family) || !os2 || !eblc)
+    if (!family_of(ttf, len, a.family, sizeof a.family) || !os2)
         return NULL;
+    if (!eblc) {
+        if (!ween_outline_fonts() || !table_of(ttf, len, "glyf"))
+            return NULL;
+        a.outline = 1;
+        a.italic = os2 + 64 <= len && (rd16be(ttf + os2 + 62) & 1);
+    }
     a.weight = (int)rd16be(ttf + os2 + 4);
-    unsigned long strikes = rd32be(ttf + eblc + 4);
+    unsigned long strikes = eblc ? rd32be(ttf + eblc + 4) : 0;
     for (unsigned long k = 0; k < strikes && a.nppems < ADDED_PPEMS; k++) {
         size_t at = eblc + 8 + k * 48 + 45; /* ppemY */
         if (at < len)
@@ -157,27 +170,37 @@ BOOL RemoveFontMemResourceEx(void *font)
     return FALSE;
 }
 
-/* The added font for a face, weight and size, or NULL. */
-static const added_font *added_for(const char *face, int weight, int ppem)
+/* The added font for a face, weight, slant and size, or NULL. An upright
+ * font answers for an italic one when the face has no italic file of that
+ * weight; the last one added wins among equals. */
+static const added_font *added_for(const char *face, int weight, int italic, int ppem)
 {
     int want = weight >= 550 ? 700 : 400;
+    const added_font *upright = NULL;
     for (int i = g_nadded - 1; i >= 0; i--) {
         const added_font *a = &g_added[i];
+        int has = a->outline;
         if (!face || !a->family[0] || strcasecmp(a->family, face))
             continue;
         if ((a->weight >= 550 ? 700 : 400) != want)
             continue;
-        for (int k = 0; k < a->nppems; k++)
-            if (a->ppems[k] == ppem)
-                return a;
+        for (int k = 0; k < a->nppems && !has; k++)
+            has = a->ppems[k] == ppem;
+        if (!has)
+            continue;
+        if (a->italic == (italic != 0))
+            return a;
+        if (!a->italic && !upright)
+            upright = a;
     }
-    return NULL;
+    return upright;
 }
 
 /* A strike of an added font, kept per font and size. */
 static const ween_strike *added_strike(const added_font *a, int ppem)
 {
-    enum { KEPT = 32 };
+    /* An outline font is asked for at many sizes (a zoom, a size box). */
+    enum { KEPT = 256 };
     static struct {
         const added_font *font;
         int ppem;
@@ -187,7 +210,10 @@ static const ween_strike *added_strike(const added_font *a, int ppem)
     for (int i = 0; i < count; i++)
         if (kept[i].font == a && kept[i].ppem == ppem)
             return &kept[i].f;
-    if (count == KEPT || !ween_strike_init(&kept[count].f, a->ttf, a->len, ppem))
+    if (count == KEPT)
+        return NULL;
+    if (!(a->outline ? ween_strike_init_outline(&kept[count].f, a->ttf, a->len, ppem)
+                     : ween_strike_init(&kept[count].f, a->ttf, a->len, ppem)))
         return NULL;
     kept[count].font = a;
     kept[count].ppem = ppem;
@@ -200,7 +226,7 @@ const ween_strike *ween_gui_font(void)
     static int ready = 0;
     static int generation = -1;
     if (generation != g_generation) {
-        const added_font *a = added_for("Tahoma", 400, gui_ppem());
+        const added_font *a = added_for("Tahoma", 400, 0, gui_ppem());
         const ween_strike *s = a ? added_strike(a, gui_ppem()) : NULL;
         generation = g_generation;
         if (s) {
@@ -248,6 +274,12 @@ const ween_strike *ween_dialog_font(void)
  */
 const ween_strike *ween_font_create(const char *face, int height, int weight)
 {
+    return ween_font_create_styled(face, height, weight, 0, NULL);
+}
+
+const ween_strike *ween_font_create_styled(const char *face, int height, int weight,
+                                           int italic, int *slanted)
+{
     /* **Sized for the size box, which asks for more than any program used
      * to.** This was twelve, on the grounds that *"eight sizes across three
      * faces is more than any of the programs written against this ask for"* --
@@ -288,8 +320,10 @@ const ween_strike *ween_font_create(const char *face, int height, int weight)
         ppem = ween_ncm(11);
     {
         /* A face the program added wins, at its own weight: no overstrike. */
-        const added_font *a = added_for(face, weight, ppem);
+        const added_font *a = added_for(face, weight, italic, ppem);
         const ween_strike *s = a ? added_strike(a, ppem) : NULL;
+        if (slanted)
+            *slanted = s && a->italic;
         if (s)
             return s;
     }
@@ -384,7 +418,7 @@ const ween_strike *ween_font_by_face(const char *face)
     if (!face || !*face)
         return ween_gui_font();
     {
-        const added_font *a = added_for(face, 400, gui_ppem());
+        const added_font *a = added_for(face, 400, 0, gui_ppem());
         const ween_strike *s = a ? added_strike(a, gui_ppem()) : NULL;
         if (s)
             return s;
@@ -439,7 +473,7 @@ const ween_strike *ween_gui_font_bold(void)
     static int generation = -1;
     if (generation != g_generation) {
         int ppem = gui_ppem();
-        const added_font *a = added_for("Tahoma", 700, ppem);
+        const added_font *a = added_for("Tahoma", 700, 0, ppem);
         const ween_strike *s = a ? added_strike(a, ppem) : NULL;
         generation = g_generation;
         if (s) {

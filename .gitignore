@@ -43,3 +43,4 @@ __pycache__/
 # consumer here.
 build/
 tests/x11_hints_probe
+third_party/freetype/obj/

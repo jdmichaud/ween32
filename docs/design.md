@@ -37,6 +37,9 @@ pixels. Owner-drawn colored keys (`BS_OWNERDRAW`/`WM_DRAWITEM`), memory keys,
   on this Windows — the same glyphs GDI showed. Caption glyphs (the close box
   ✕) come from Marlett's outlines, scanline-filled with no antialiasing, as
   `DrawFrameControl` drew them.
+  A font a program adds without strikes is drawn from its outlines the way
+  the rasteriser of Windows 2000 drew it (see "Fonts drawn from their
+  outlines" below).
 - **The authentic layout.** Dialogs position controls in **dialog units** via
   `GetDialogBaseUnits`/`MapDialogRect` (`px = MulDiv(dlu, base, 4 or 8)`), so
   the standard 50×14 DLU button comes out 75×23 px — nothing is hand-placed.
@@ -136,3 +139,34 @@ its bold cut, MS Sans Serif and Marlett replacements (see Wine's `fonts/` —
 LGPL); they carry their own license, not MIT. They are build-time embedded byte
 arrays in `fonts/*_ttf.h`; swap the files and regenerate (`xxd -i`) to use
 different metrics-compatible fonts.
+
+### Fonts drawn from their outlines (optional)
+
+A program can add a TrueType font that carries no bitmap strikes
+(`AddFontMemResourceEx`). ween32 then draws it from its outlines, at any
+size, when it is built for that: `zig build -Doutline-fonts=true`, or
+`make FREETYPE=/path/to/freetype-2.13.3`. Without the option nothing
+changes and such a font is refused.
+
+Three parts do the work:
+
+| Part | File | What it does |
+|---|---|---|
+| FreeType 2.13.3, changed | `third_party/freetype` | Reads the font and runs its hinting with the rounding of the rasteriser of Windows 2000 |
+| Scan converter | `src/scanconv.c` | Turns the hinted outline into pixels by the rules of Windows 2000: fill, drop-outs, stubs |
+| Font layer | `src/outline.c` | The glyph, the advance (`hdmx`, `LTSH`, or hinted) and the line metrics (`VDMX`) of a size |
+
+A strike made this way measures a character with the width it draws it
+with, as GDI does for a TrueType font. A family is chosen by weight and
+by slant: an italic file serves the italic fonts, and a family without
+one is sheared as before.
+
+Measured against Windows 2000 with its own Arial, regular and bold, 9 to
+40 pixels: 41 glyphs of 13 952 differ, each by one pixel; every advance
+and every line metric is the same. Below 9 pixels about one glyph in two
+differs by a pixel or more.
+
+FreeType is under the FreeType License (`third_party/freetype/FTL.TXT`),
+not MIT. A program built with the option must carry the notice of
+`third_party/freetype/README.md`. The sources of FreeType are fetched by
+the build; only the three changed files are in this repository.

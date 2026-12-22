@@ -11,13 +11,39 @@ CFLAGS  ?= -O2
 CFLAGS  += -std=c99 -Wall -Wextra -Werror -pedantic -Wundef -Iinclude
 X11     ?= 1
 
-OBJS = src/wide.o src/surface.o src/classic.o src/font.o src/marlett.o src/fonts.o src/propsheet.o \
+OBJS = src/wide.o src/surface.o src/classic.o src/scanconv.o src/font.o src/marlett.o src/fonts.o src/propsheet.o \
        src/file.o src/kernel.o src/shell.o src/shellart.o src/cursorart.o src/gdi.o src/draw.o src/comdlg.o src/printing.o src/menu.o src/imagelist.o src/user.o src/richedit.o src/dialog.o src/mdi.o src/registry.o src/resource.o src/resource_none.o src/winmain.o src/controls.o src/headless.o src/x11.o
 
 LIBS = -lm
 ifeq ($(X11),1)
 src/x11.o: CFLAGS += -DWEEN_BACKEND_X11
 LIBS += -lX11
+endif
+
+# Fonts drawn from their outlines, as Windows 2000 draws them: asked for by
+# naming the sources of FreeType 2.13.3 (third_party/freetype/README.md).
+#   make FREETYPE=/path/to/freetype-2.13.3
+# Without it the library is as before and adds no such font.
+ifdef FREETYPE
+FT_OBJ    = third_party/freetype/obj
+FT_CFLAGS = -O2 -DFT2_BUILD_LIBRARY '-DFT_CONFIG_MODULES_H=<ftmodule.h>' \
+            -Ithird_party/freetype -I$(FREETYPE)/include -I$(FREETYPE)/src/truetype
+FT_OBJS   = $(FT_OBJ)/base/ftbase.o $(FT_OBJ)/base/ftbitmap.o $(FT_OBJ)/base/ftdebug.o \
+            $(FT_OBJ)/base/ftinit.o $(FT_OBJ)/base/ftmm.o $(FT_OBJ)/base/ftsystem.o \
+            $(FT_OBJ)/gzip/ftgzip.o $(FT_OBJ)/sfnt/sfnt.o $(FT_OBJ)/truetype.o
+OBJS     += src/outline.o $(FT_OBJS)
+src/font.o src/fonts.o src/outline.o: CFLAGS += -DWEEN_OUTLINE_FONTS
+src/outline.o: CFLAGS += -isystem $(FREETYPE)/include
+src/outline.o: src/outline.h src/scanconv.h
+
+$(FT_OBJ)/%.o: $(FREETYPE)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(FT_CFLAGS) -c -o $@ $<
+
+$(FT_OBJ)/truetype.o: third_party/freetype/truetype.c third_party/freetype/ttinterp.c \
+                      third_party/freetype/ttgload.c third_party/freetype/ttobjs.c
+	@mkdir -p $(dir $@)
+	$(CC) $(FT_CFLAGS) -c -o $@ $<
 endif
 
 # One list, used to build them, to run them and to clean them. Kept in one
@@ -39,7 +65,10 @@ TESTS = tests/render_test tests/api_test tests/dlg_test tests/input_test \
         tests/resdata_test tests/addfont_test tests/unicode_test \
         tests/maximize_test tests/framechange_test tests/ownerdraw_test tests/wmsize_test \
         tests/lists_test tests/wide_test tests/zorder_test tests/mdichild_test tests/mdi_test \
-        tests/mouseactivate_test
+        tests/mouseactivate_test tests/scanconv_test
+ifdef FREETYPE
+TESTS += tests/outline_test
+endif
 
 EXAMPLES = examples/dialog examples/calc examples/controls examples/menu \
            examples/explorer
@@ -69,6 +98,12 @@ examples/menu: examples/menu.c libween32.a
 
 examples/explorer: examples/explorer.c examples/fs.h libween32.a
 	$(CC) $(CFLAGS) -o $@ examples/explorer.c libween32.a $(LIBS)
+
+tests/scanconv_test: tests/scanconv_test.c src/scanconv.h libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/scanconv_test.c libween32.a $(LIBS)
+
+tests/outline_test: tests/outline_test.c libween32.a
+	$(CC) $(CFLAGS) -o $@ tests/outline_test.c libween32.a $(LIBS)
 
 tests/replay_test: tests/replay_test.c tools/vm/replay.h tools/vm/dump.h libween32.a
 	$(CC) $(CFLAGS) -o $@ tests/replay_test.c libween32.a $(LIBS)

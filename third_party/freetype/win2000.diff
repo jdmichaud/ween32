@@ -1,0 +1,425 @@
+diff --git a/src/truetype/ttgload.c b/src/truetype/ttgload.c
+index b656ccf..94de857 100644
+--- a/src/truetype/ttgload.c
++++ b/src/truetype/ttgload.c
+@@ -15,6 +15,12 @@
+  *
+  */
+ 
++/*
++ * This file is not the one of FreeType 2.13.3: it carries the arithmetic
++ * of the rasterizer of Windows 2000 (search for WIN2000).  The changes
++ * are not by the FreeType authors.
++ */
++
+ 
+ #include <ft2build.h>
+ #include <freetype/internal/ftdebug.h>
+@@ -47,6 +53,18 @@
+ #define FT_COMPONENT  ttgload
+ 
+ 
++  /**************************************************************************
++   *
++   * WIN2000: the rasterizer of Windows 2000 scales a value by a 16.16
++   * factor to the nearest integer, a half going up.  `FT_MulFix` rounds a
++   * half away from zero, which differs for negative values.
++   */
++#ifndef TT_MULFIX_WIN
++#define TT_MULFIX_WIN( a, scale )                                    \
++          ( (FT_Long)( ( (FT_Int64)( a ) * ( scale ) + 0x8000L ) >> 16 ) )
++#endif
++
++
+   /**************************************************************************
+    *
+    * Simple glyph flags.
+@@ -892,6 +910,22 @@
+ #endif
+ 
+ 
++    /* WIN2000: Windows 2000 puts the origin of a simple glyph at the */
++    /* left side bearing of `hmtx' before it scales.  When `xMin' of  */
++    /* the glyph is not that bearing (Arial Bold, hyphen), it moves   */
++    /* the unscaled outline, and the phantom points are (0, advance). */
++    if ( loader->pp1.x && IS_HINTED( loader->load_flags ) )
++    {
++      FT_Pos  shift = -loader->pp1.x;
++      FT_Int  k;
++
++
++      for ( k = 0; k < n_points; k++ )
++        outline->points[k].x += shift;
++      loader->pp1.x += shift;
++      loader->pp2.x += shift;
++    }
++
+     /* set phantom points */
+     outline->points[n_points    ] = loader->pp1;
+     outline->points[n_points + 1] = loader->pp2;
+@@ -965,8 +999,9 @@
+         {
+           for ( ; vec < limit; vec++ )
+           {
+-            vec->x = FT_MulFix( vec->x, x_scale );
+-            vec->y = FT_MulFix( vec->y, y_scale );
++            /* WIN2000: a half goes up */
++            vec->x = TT_MULFIX_WIN( vec->x, x_scale );
++            vec->y = TT_MULFIX_WIN( vec->y, y_scale );
+           }
+         }
+       }
+diff --git a/src/truetype/ttinterp.c b/src/truetype/ttinterp.c
+index 951891d..0d98376 100644
+--- a/src/truetype/ttinterp.c
++++ b/src/truetype/ttinterp.c
+@@ -15,6 +15,12 @@
+  *
+  */
+ 
++/*
++ * This file is not the one of FreeType 2.13.3: it carries the arithmetic
++ * of the rasterizer of Windows 2000 (search for WIN2000).  The changes
++ * are not by the FreeType authors.
++ */
++
+ 
+ /* Greg Hitchcock from Microsoft has helped a lot in resolving unclear */
+ /* issues; many thanks!                                                */
+@@ -47,6 +53,59 @@
+ #define FT_COMPONENT  ttinterp
+ 
+ 
++  /**************************************************************************
++   *
++   * WIN2000: the rasterizer of Windows 2000 scales a value by a 16.16
++   * factor to the nearest integer, a half going up.  `FT_MulFix` rounds a
++   * half away from zero, which differs for negative values.
++   */
++#ifndef TT_MULFIX_WIN
++#define TT_MULFIX_WIN( a, scale )                                    \
++          ( (FT_Long)( ( (FT_Int64)( a ) * ( scale ) + 0x8000L ) >> 16 ) )
++#endif
++
++
++  /**************************************************************************
++   *
++   * WIN2000: the arithmetic of the rasterizer of Windows 2000, where it is
++   * not that of FreeType.  Each rule was found by comparing the outlines
++   * `GetGlyphOutline` returns for Arial with those of this interpreter.
++   * The changes are marked `WIN2000`.
++   */
++#include <math.h>
++
++  /* a * b / c to the nearest integer by magnitude; the half is       */
++  /* ( c + 1 ) / 2, so that a remainder of ( c - 1 ) / 2 already goes */
++  /* away from zero: 15 * 64 / 113 is 9, -770 * -512 / -783 is -504.  */
++  static FT_Long
++  tt_muldiv_win( FT_Long  a,
++                 FT_Long  b,
++                 FT_Long  c )
++  {
++    FT_Int64  n = (FT_Int64)a * b;
++    FT_Int64  q;
++    FT_Bool   negative;
++
++
++    if ( c == 0 )
++      return FT_MulDiv( a, b, c );
++
++    if ( c < 0 )
++    {
++      n = -n;
++      c = -c;
++    }
++
++    negative = n < 0;
++    if ( negative )
++      n = -n;
++
++    q = ( n + ( ( c + 1 ) >> 1 ) ) / c;
++
++    return (FT_Long)( negative ? -q : q );
++  }
++
++
+ #define NO_SUBPIXEL_HINTING                                                  \
+           ( ((TT_Driver)FT_FACE_DRIVER( exc->face ))->interpreter_version == \
+             TT_INTERPRETER_VERSION_35 )
+@@ -1294,91 +1353,21 @@
+ #endif  /* !TT_MulFix14 */
+ 
+ 
+-#if defined( __GNUC__ )        && \
+-    ( defined( __i386__ )   ||    \
+-      defined( __x86_64__ ) ||    \
+-      defined( __arm__ )    )
+-
+-#define TT_DotFix14  TT_DotFix14_long_long
+-
+-#if ( __GNUC__ * 100 + __GNUC_MINOR__ ) >= 406
+-#pragma GCC diagnostic push
+-#endif
+-#pragma GCC diagnostic ignored "-Wlong-long"
+-
+-  static __attribute__(( pure )) FT_Int32
+-  TT_DotFix14_long_long( FT_Int32  ax,
+-                         FT_Int32  ay,
+-                         FT_Int    bx,
+-                         FT_Int    by )
+-  {
+-    /* Temporarily disable the warning that C90 doesn't support */
+-    /* `long long'.                                             */
+-
+-    long long  temp1 = (long long)ax * bx;
+-    long long  temp2 = (long long)ay * by;
+-
+-
+-    temp1 += temp2;
+-    temp2  = temp1 >> 63;
+-    temp1 += 0x2000 + temp2;
+-
+-    return (FT_Int32)( temp1 >> 14 );
+-
+-  }
+-
+-#if ( __GNUC__ * 100 + __GNUC_MINOR__ ) >= 406
+-#pragma GCC diagnostic pop
+-#endif
+-
+-#endif /* __GNUC__ && (__arm__ || __i386__ || __x86_64__) */
+-
+-
+-#ifndef TT_DotFix14
+-
+-  /* compute (ax*bx+ay*by)/2^14 with maximum accuracy and rounding */
++  /* WIN2000: (ax*bx+ay*by)/2^14 as Windows 2000 computes it.  Each */
++  /* product is rounded, a half going up, and the two are then      */
++  /* added; FreeType rounds their sum.  This replaces the two       */
++  /* implementations of FreeType, so that every compiler gives the  */
++  /* same result.                                                   */
+   static FT_Int32
+   TT_DotFix14( FT_Int32  ax,
+                FT_Int32  ay,
+                FT_Int    bx,
+                FT_Int    by )
+   {
+-    FT_Int32   m, s, hi1, hi2, hi;
+-    FT_UInt32  l, lo1, lo2, lo;
+-
+-
+-    /* compute ax*bx as 64-bit value */
+-    l = (FT_UInt32)( ( ax & 0xFFFFU ) * bx );
+-    m = ( ax >> 16 ) * bx;
+-
+-    lo1 = l + ( (FT_UInt32)m << 16 );
+-    hi1 = ( m >> 16 ) + ( (FT_Int32)l >> 31 ) + ( lo1 < l );
+-
+-    /* compute ay*by as 64-bit value */
+-    l = (FT_UInt32)( ( ay & 0xFFFFU ) * by );
+-    m = ( ay >> 16 ) * by;
+-
+-    lo2 = l + ( (FT_UInt32)m << 16 );
+-    hi2 = ( m >> 16 ) + ( (FT_Int32)l >> 31 ) + ( lo2 < l );
+-
+-    /* add them */
+-    lo = lo1 + lo2;
+-    hi = hi1 + hi2 + ( lo < lo1 );
+-
+-    /* divide the result by 2^14 with rounding */
+-    s   = hi >> 31;
+-    l   = lo + (FT_UInt32)s;
+-    hi += s + ( l < lo );
+-    lo  = l;
+-
+-    l   = lo + 0x2000U;
+-    hi += ( l < lo );
+-
+-    return (FT_Int32)( ( (FT_UInt32)hi << 18 ) | ( l >> 14 ) );
++    return (FT_Int32)( ( ( (FT_Int64)ax * bx + 0x2000 ) >> 14 ) +
++                       ( ( (FT_Int64)ay * by + 0x2000 ) >> 14 ) );
+   }
+ 
+-#endif /* TT_DotFix14 */
+-
+ 
+   /**************************************************************************
+    *
+@@ -2486,9 +2475,11 @@
+     else if ( exc->GS.freeVector.y == 0x4000 )
+       exc->F_dot_P = exc->GS.projVector.y;
+     else
++      /* WIN2000: rounded, a half going up; FreeType truncates. */
+       exc->F_dot_P =
+         ( (FT_Long)exc->GS.projVector.x * exc->GS.freeVector.x +
+-          (FT_Long)exc->GS.projVector.y * exc->GS.freeVector.y ) >> 14;
++          (FT_Long)exc->GS.projVector.y * exc->GS.freeVector.y +
++          0x2000                                               ) >> 14;
+ 
+     if ( exc->GS.projVector.x == 0x4000 )
+       exc->func_project = (TT_Project_Func)Project_x;
+@@ -2575,10 +2566,19 @@
+     V.x = Vx;
+     V.y = Vy;
+ 
+-    FT_Vector_NormLen( &V );
++    /* WIN2000: the exact unit vector, each coordinate rounded to the */
++    /* nearest 2.14 value.  FreeType normalizes by iteration to 16.16 */
++    /* and truncates.                                                 */
++    {
++      double  len = sqrt( (double)Vx * (double)Vx + (double)Vy * (double)Vy );
++
++
++      V.x = (FT_Pos)lround( (double)Vx * 16384.0 / len );
++      V.y = (FT_Pos)lround( (double)Vy * 16384.0 / len );
++    }
+ 
+-    R->x = (FT_F2Dot14)( V.x / 4 );
+-    R->y = (FT_F2Dot14)( V.y / 4 );
++    R->x = (FT_F2Dot14)V.x;
++    R->y = (FT_F2Dot14)V.y;
+ 
+     return SUCCESS;
+   }
+@@ -4633,7 +4633,8 @@
+           {
+             /* this should be faster */
+             D = DUALPROJ( vec1, vec2 );
+-            D = FT_MulFix( D, exc->metrics.x_scale );
++            /* WIN2000: a half goes up */
++            D = TT_MULFIX_WIN( D, exc->metrics.x_scale );
+           }
+           else
+           {
+@@ -5645,7 +5646,8 @@
+       {
+         /* this should be faster */
+         org_dist = DUALPROJ( vec1, vec2 );
+-        org_dist = FT_MulFix( org_dist, exc->metrics.x_scale );
++        /* WIN2000: a half goes up */
++        org_dist = TT_MULFIX_WIN( org_dist, exc->metrics.x_scale );
+       }
+       else
+       {
+@@ -6173,7 +6175,8 @@
+       if ( org_dist )
+       {
+         if ( old_range )
+-          new_dist = FT_MulDiv( org_dist, cur_range, old_range );
++          /* WIN2000: its own rounding */
++          new_dist = tt_muldiv_win( org_dist, cur_range, old_range );
+         else
+         {
+           /* This is the same as what MS does for the invalid case:  */
+@@ -6330,12 +6333,14 @@
+         FT_F26Dot6  x = worker->orgs[i].x;
+ 
+ 
+-        if ( x <= org1 )
+-          x = ADD_LONG( x, delta1 );
+-
+-        else if ( x >= org2 )
++        /* WIN2000: a point at the original place of both references */
++        /* moves with the upper one, so that one is tested first.    */
++        if ( x >= org2 )
+           x = ADD_LONG( x, delta2 );
+ 
++        else if ( x <= org1 )
++          x = ADD_LONG( x, delta1 );
++
+         else
+           x = cur1;
+ 
+@@ -6344,34 +6349,28 @@
+     }
+     else
+     {
+-      FT_Fixed  scale       = 0;
+-      FT_Bool   scale_valid = 0;
+-
+-
+       /* interpolation */
+       for ( i = p1; i <= p2; i++ )
+       {
+         FT_F26Dot6  x = worker->orgs[i].x;
+ 
+ 
+-        if ( x <= org1 )
+-          x = ADD_LONG( x, delta1 );
+-
+-        else if ( x >= org2 )
++        /* WIN2000: a point at the original place of both references */
++        /* moves with the upper one, so that one is tested first.    */
++        if ( x >= org2 )
+           x = ADD_LONG( x, delta2 );
+ 
++        else if ( x <= org1 )
++          x = ADD_LONG( x, delta1 );
++
+         else
+         {
+-          if ( !scale_valid )
+-          {
+-            scale_valid = 1;
+-            scale       = FT_DivFix( SUB_LONG( cur2, cur1 ),
+-                                     SUB_LONG( orus2, orus1 ) );
+-          }
+-
++          /* WIN2000: one division for each point, not a 16.16 scale */
++          /* computed once.                                          */
+           x = ADD_LONG( cur1,
+-                        FT_MulFix( SUB_LONG( worker->orus[i].x, orus1 ),
+-                                   scale ) );
++                        FT_MulDiv( SUB_LONG( worker->orus[i].x, orus1 ),
++                                   SUB_LONG( cur2, cur1 ),
++                                   SUB_LONG( orus2, orus1 ) ) );
+         }
+         worker->curs[i].x = x;
+       }
+diff --git a/src/truetype/ttobjs.c b/src/truetype/ttobjs.c
+index d0ac318..267733b 100644
+--- a/src/truetype/ttobjs.c
++++ b/src/truetype/ttobjs.c
+@@ -15,6 +15,12 @@
+  *
+  */
+ 
++/*
++ * This file is not the one of FreeType 2.13.3: it carries the arithmetic
++ * of the rasterizer of Windows 2000 (search for WIN2000).  The changes
++ * are not by the FreeType authors.
++ */
++
+ 
+ #include <freetype/internal/ftdebug.h>
+ #include <freetype/internal/ftstream.h>
+@@ -45,6 +51,18 @@
+ #define FT_COMPONENT  ttobjs
+ 
+ 
++  /**************************************************************************
++   *
++   * WIN2000: the rasterizer of Windows 2000 scales a value by a 16.16
++   * factor to the nearest integer, a half going up.  `FT_MulFix` rounds a
++   * half away from zero, which differs for negative values.
++   */
++#ifndef TT_MULFIX_WIN
++#define TT_MULFIX_WIN( a, scale )                                    \
++          ( (FT_Long)( ( (FT_Int64)( a ) * ( scale ) + 0x8000L ) >> 16 ) )
++#endif
++
++
+ #ifdef TT_USE_BYTECODE_INTERPRETER
+ 
+   /**************************************************************************
+@@ -1003,7 +1021,9 @@
+       /* Unscaled CVT values are already stored in 26.6 format.            */
+       /* Note that this scaling operation is very sensitive to rounding;   */
+       /* the integer division by 64 must be applied to the first argument. */
+-      size->cvt[i] = FT_MulFix( face->cvt[i] / 64, size->ttmetrics.scale );
++      /* WIN2000: a half goes up.                                          */
++      size->cvt[i] = TT_MULFIX_WIN( face->cvt[i] / 64,
++                                    size->ttmetrics.scale );
+       FT_TRACE6(( "  %3d: %f (%f)\n",
+                   i, (double)face->cvt[i] / 64, (double)size->cvt[i] / 64 ));
+     }

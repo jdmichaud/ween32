@@ -26,6 +26,13 @@ pub fn build(b: *std.Build) void {
     const optimize = b.option(std.builtin.OptimizeMode, "optimize",
         "Prioritize performance, safety, or binary size") orelse fast;
 
+    // Fonts drawn from their outlines, as Windows 2000 draws them, for a
+    // program that adds TrueType fonts without bitmap strikes. Off unless
+    // asked for: it brings FreeType in (third_party/freetype/README.md),
+    // and a program that adds no such font draws the same without it.
+    const outline_fonts = b.option(bool, "outline-fonts",
+        "Draw added TrueType fonts from their outlines (builds FreeType)") orelse false;
+
     const mod = b.addModule("ween32", .{
         .root_source_file = b.path("zig/ween32.zig"),
         .target = target,
@@ -55,6 +62,7 @@ pub fn build(b: *std.Build) void {
         .files = &.{
             "src/surface.c",
             "src/classic.c",
+            "src/scanconv.c",
             "src/font.c",
             "src/marlett.c",
             "src/fonts.c",
@@ -87,6 +95,7 @@ pub fn build(b: *std.Build) void {
     });
     lib_mod.addIncludePath(b.path("include"));
     lib_mod.linkSystemLibrary("X11", .{});
+    if (outline_fonts) addOutlineFonts(b, lib_mod);
 
     const lib = b.addLibrary(.{
         .name = "ween32",
@@ -103,6 +112,50 @@ pub fn build(b: *std.Build) void {
 
     mod.linkLibrary(lib);
     addExamples(b, mod, target, optimize);
+}
+
+/// The outline fonts: the font layer, the scan converter, and the part of
+/// FreeType that reads a TrueType font and runs its hinting. Three files of
+/// its TrueType driver are replaced by those of third_party/freetype.
+fn addOutlineFonts(b: *std.Build, lib_mod: *std.Build.Module) void {
+    const dep = b.lazyDependency("freetype_src", .{}) orelse return;
+    // The archive of the tag unpacks one folder down.
+    const root = dep.path("freetype-VER-2-13-3");
+    const ft_flags: []const []const u8 = &.{
+        "-DFT2_BUILD_LIBRARY",
+        "-DFT_CONFIG_MODULES_H=<ftmodule.h>",
+        "-fno-sanitize=undefined",
+    };
+    lib_mod.addCMacro("WEEN_OUTLINE_FONTS", "1");
+    lib_mod.addCSourceFiles(.{
+        .files = &.{"src/outline.c"},
+        .flags = &.{"-std=c99"},
+    });
+    lib_mod.addIncludePath(root.path(b, "include"));
+    // truetype.c finds its three changed files beside itself, and the
+    // other files of the driver in the sources of FreeType.
+    lib_mod.addIncludePath(root.path(b, "src/truetype"));
+    // ftmodule.h, the list of the modules built
+    lib_mod.addIncludePath(b.path("third_party/freetype"));
+    lib_mod.addCSourceFiles(.{
+        .root = root,
+        .files = &.{
+            "src/base/ftbase.c",
+            "src/base/ftbitmap.c",
+            "src/base/ftdebug.c",
+            "src/base/ftinit.c",
+            "src/base/ftmm.c",
+            "src/base/ftsystem.c",
+            // sfnt reads compressed fonts through it; its zlib is private
+            "src/gzip/ftgzip.c",
+            "src/sfnt/sfnt.c",
+        },
+        .flags = ft_flags,
+    });
+    lib_mod.addCSourceFiles(.{
+        .files = &.{"third_party/freetype/truetype.c"},
+        .flags = ft_flags,
+    });
 }
 
 /// The member of the optimize enum that means what you asked for, found by

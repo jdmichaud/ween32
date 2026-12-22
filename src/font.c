@@ -9,9 +9,14 @@
  * Supports the layout Tahoma's strikes use: format-4 cmap, EBLC index format 1,
  * EBDT image format 2 (small metrics, bit-aligned data). */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "ween_internal.h"
+
+#ifdef WEEN_OUTLINE_FONTS
+#include "outline.h"
+#endif
 
 static uint16_t rd16(const unsigned char *p, size_t o)
 {
@@ -184,9 +189,147 @@ int ween_ansi_byte(uint16_t cp)
     return -1;
 }
 
+/* ---- strikes drawn from outlines ---------------------------------------- */
+
+/* A glyph of an outline strike, once drawn: its bits are packed like those
+ * of a bitmap strike, row after row with no padding. */
+typedef struct {
+    unsigned char made;
+    short w, h, bx, by, adv;
+    unsigned char *bits; /* NULL for a glyph without a pixel */
+} outline_glyph;
+
+struct ween_outline_strike {
+#ifdef WEEN_OUTLINE_FONTS
+    ween_outline *face;
+#endif
+    int ppem;
+    int nglyphs;
+    outline_glyph *glyphs; /* by glyph index */
+};
+
+int ween_outline_fonts(void)
+{
+#ifdef WEEN_OUTLINE_FONTS
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+#ifdef WEEN_OUTLINE_FONTS
+
+/* One FreeType face a font file, shared by its strikes of every size. */
+static ween_outline *outline_face(const unsigned char *ttf, size_t len)
+{
+    enum { FACES = 32 };
+    static struct {
+        const unsigned char *ttf;
+        ween_outline *face;
+    } open[FACES];
+    static int count;
+    for (int i = 0; i < count; i++)
+        if (open[i].ttf == ttf)
+            return open[i].face;
+    if (count == FACES)
+        return NULL;
+    ween_outline *face = ween_outline_open(ttf, len);
+    if (!face)
+        return NULL;
+    open[count].ttf = ttf;
+    open[count].face = face;
+    count++;
+    return face;
+}
+
+int ween_strike_init_outline(ween_strike *f, const unsigned char *ttf, size_t len, int ppem)
+{
+    memset(f, 0, sizeof(*f));
+    if (ppem <= 0 || ppem > 255 || len < 12)
+        return 0;
+    size_t maxp = find_table(ttf, "maxp");
+    size_t head = find_table(ttf, "head");
+    size_t hhea = find_table(ttf, "hhea");
+    if (!maxp || !head || !hhea || !find_table(ttf, "glyf"))
+        return 0;
+    ween_outline *face = outline_face(ttf, len);
+    struct ween_outline_strike *o = calloc(1, sizeof *o);
+    if (!face || !o) {
+        free(o);
+        return 0;
+    }
+    o->face = face;
+    o->ppem = ppem;
+    o->nglyphs = rd16(ttf, maxp + 4);
+    o->glyphs = calloc((size_t)o->nglyphs + 1, sizeof *o->glyphs);
+    if (!o->glyphs) {
+        free(o);
+        return 0;
+    }
+    f->ttf = ttf;
+    f->len = len;
+    f->outline = o;
+    f->ppem = ppem;
+    f->hmtx = find_table(ttf, "hmtx");
+    f->nhmtx = rd16(ttf, hhea + 34);
+    f->upem = rd16(ttf, head + 18);
+    int ascent, descent;
+    ween_outline_line(face, ppem, &ascent, &descent);
+    f->ascent = ascent;
+    f->descent = -descent;
+    f->cell_h = ascent + descent;
+    return 1;
+}
+
+/* The glyph of an outline strike, drawn the first time it is asked for. */
+static const outline_glyph *outline_made(const ween_strike *f, uint16_t g)
+{
+    struct ween_outline_strike *o = f->outline;
+    if (g >= o->nglyphs)
+        g = 0;
+    outline_glyph *og = &o->glyphs[g];
+    if (og->made)
+        return og;
+    og->made = 1;
+    og->adv = (short)ween_outline_advance(o->face, o->ppem, g);
+    ween_outline_glyph drawn;
+    if (ween_outline_draw(o->face, o->ppem, g, &drawn) || !drawn.bits)
+        return og;
+    size_t bits = (size_t)drawn.width * (size_t)drawn.rows;
+    og->bits = calloc((bits + 7) / 8, 1);
+    if (og->bits) {
+        for (size_t i = 0; i < bits; i++)
+            if (drawn.bits[i])
+                og->bits[i / 8] |= (unsigned char)(0x80 >> (i % 8));
+        og->w = (short)drawn.width;
+        og->h = (short)drawn.rows;
+        og->bx = (short)drawn.left;
+        og->by = (short)drawn.top;
+    }
+    ween_outline_glyph_free(&drawn);
+    return og;
+}
+
+#else
+
+int ween_strike_init_outline(ween_strike *f, const unsigned char *ttf, size_t len, int ppem)
+{
+    (void)ttf;
+    (void)len;
+    (void)ppem;
+    memset(f, 0, sizeof(*f));
+    return 0;
+}
+
+#endif
+
 static uint16_t glyph_index(const ween_strike *f, uint16_t cp)
 {
     const unsigned char *ttf = f->ttf;
+#ifdef WEEN_OUTLINE_FONTS
+    if (f->outline)
+        return (uint16_t)ween_outline_index(f->outline->face, cp);
+#endif
     size_t c = f->cmap4;
     uint16_t seg_x2 = rd16(ttf, c + 6);
     size_t segc = seg_x2 / 2;
@@ -213,13 +356,27 @@ static uint16_t glyph_index(const ween_strike *f, uint16_t cp)
 
 typedef struct {
     int w, h, bx, by, adv;
-    size_t data;
+    const unsigned char *bits; /* packed, row after row with no padding */
 } ween_glyph;
 
 /* Locate glyph g's small-metrics bitmap (EBLC index format 1 / EBDT format 2). */
 static int glyph_bitmap(const ween_strike *f, uint16_t g, ween_glyph *out)
 {
     const unsigned char *ttf = f->ttf;
+#ifdef WEEN_OUTLINE_FONTS
+    if (f->outline) {
+        const outline_glyph *og = outline_made(f, g);
+        if (!og->bits)
+            return 0;
+        out->w = og->w;
+        out->h = og->h;
+        out->bx = og->bx;
+        out->by = og->by;
+        out->adv = og->adv;
+        out->bits = og->bits;
+        return 1;
+    }
+#endif
     for (size_t k = 0; k < f->nidx; k++) {
         size_t e = f->isa + k * 8;
         uint16_t fg = rd16(ttf, e);
@@ -239,7 +396,7 @@ static int glyph_bitmap(const ween_strike *f, uint16_t g, ween_glyph *out)
         out->bx = rdi8(ttf, base + 2);
         out->by = rdi8(ttf, base + 3);
         out->adv = ttf[base + 4];
-        out->data = base + 5;
+        out->bits = ttf + base + 5;
         return 1;
     }
     return 0;
@@ -267,6 +424,11 @@ int ween_strike_cp_advance(const ween_strike *f, uint16_t cp)
 {
     ween_glyph g;
     uint16_t gi = glyph_index(f, cp);
+#ifdef WEEN_OUTLINE_FONTS
+    /* An outline strike knows the advance of every glyph, the space too. */
+    if (f->outline)
+        return outline_made(f, gi)->adv + f->embolden;
+#endif
     if (!glyph_bitmap(f, gi, &g))
         return f->turned && f->tdmx && gi < f->ntdmx ? drawn_advance(f, gi, 0)
                                                     : blank_advance();
@@ -309,7 +471,8 @@ uint32_t ween_strike_char_units(const ween_strike *f, unsigned char c)
 static int cp_extent(const ween_strike *f, uint16_t cp)
 {
     uint32_t units;
-    if (f->bitmap_only || !f->hmtx || !f->upem || !f->nhmtx)
+    /* An outline strike draws with the widths GDI measures with. */
+    if (f->bitmap_only || f->outline || !f->hmtx || !f->upem || !f->nhmtx)
         return ween_strike_cp_advance(f, cp);
     if (f->hdmx) {
         uint16_t g = glyph_index(f, cp);
@@ -374,7 +537,7 @@ static int draw_char(const ween_strike *f, ween_surface *s, int pen_x,
         int lean = italic ? (baseline - (top + row) + 2) / 4 : 0;
         for (int col = 0; col < g.w; col++) {
             size_t bi = (size_t)(row * g.w + col);
-            if ((f->ttf[g.data + bi / 8] >> (7 - bi % 8)) & 1) {
+            if ((g.bits[bi / 8] >> (7 - bi % 8)) & 1) {
                 ween_surface_pixel(s, left + col + lean, top + row, color);
                 if (f->embolden) /* synthetic bold: 1px overstrike */
                     ween_surface_pixel(s, left + col + lean + 1, top + row,

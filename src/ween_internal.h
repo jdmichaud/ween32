@@ -212,9 +212,19 @@ typedef struct {
     size_t tdmx;
     int ntdmx;
     int turned;
+    /* Set for a strike drawn from the outlines of the font (outline.c) and
+     * not from bitmaps it carries: its glyphs are made when first asked
+     * for, and it measures a character as it draws it. */
+    struct ween_outline_strike *outline;
 } ween_strike;
 
 int ween_strike_init(ween_strike *f, const unsigned char *ttf, size_t len, int ppem);
+/* The same for a font without bitmaps, at any size, from its outlines.
+ * Returns 0 when the library was built without outline fonts
+ * (ween_outline_fonts) or the font cannot be read. The bytes must stay. */
+int ween_strike_init_outline(ween_strike *f, const unsigned char *ttf, size_t len, int ppem);
+/* Whether this build draws fonts from their outlines. */
+int ween_outline_fonts(void);
 /* A copy of the strike that lays text out as Windows lays it out turned a
  * quarter: with the font's turned widths, when it has them. */
 ween_strike ween_strike_turned(const ween_strike *f);
@@ -274,6 +284,10 @@ const ween_strike *ween_gui_font_bold(void); /* Tahoma Bold 11px */
 /* A face at a size, as CreateFont asks for one: the nearest strike that face
  * carries, and the bold cut when the weight says so. */
 const ween_strike *ween_font_create(const char *face, int height, int weight);
+/* The same, with the slant. `*slanted` (when not NULL) says whether the
+ * strike is of an italic file: the caller then does not shear it. */
+const ween_strike *ween_font_create_styled(const char *face, int height, int weight,
+                                           int italic, int *slanted);
 const ween_marlett *ween_caption_font(void);
 
 /* ---- GDI objects and device contexts ------------------------------------ */
@@ -286,6 +300,9 @@ typedef struct ween_gdiobj {
     /* The two a strike cannot carry: a slant and a rule under the line,
      * both of which GDI puts on at drawing time rather than in the glyphs. */
     int font_italic, font_underline;
+    /* Whether the italic is made by shearing the upright glyphs: not when
+     * the strike is of an italic file. */
+    int font_shear;
     /* The angle of the baseline, in tenths of a degree counter-clockwise,
      * from 0 to 3599. Text is drawn turned by a quarter or a half (900,
      * 1800, 2700); other angles are drawn level. */

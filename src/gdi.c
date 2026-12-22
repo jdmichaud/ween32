@@ -207,11 +207,13 @@ HFONT CreateFontA(int height, int width, int escapement, int orientation,
     if (!f)
         return NULL;
     f->kind = WEEN_OBJ_FONT;
-    /* The face and the size are asked for by name and by height; the slant
-     * and the rule are put on when the text is drawn, since no strike here
-     * carries either. */
-    f->font = ween_font_create(face_name, height, weight);
+    /* The face and the size are asked for by name and by height. The rule
+     * is put on when the text is drawn; so is the slant, unless the face
+     * has an italic file of its own. */
+    int slanted = 0;
+    f->font = ween_font_create_styled(face_name, height, weight, italic != 0, &slanted);
     f->font_italic = italic != 0;
+    f->font_shear = italic != 0 && !slanted;
     f->font_underline = underline != 0;
     f->font_escapement = ((escapement % 3600) + 3600) % 3600;
     f->font_weight = weight ? weight : FW_NORMAL;
@@ -761,7 +763,7 @@ static BOOL text_out_turned(HDC dc, const ween_strike *level, int x, int y,
     ween_surface_clear(&s, none);
     ween_strike_draw_styled_w(f, &s, 0, 0, text, len,
                               cr_to_px(dc->text_color),
-                              dc->font_obj->font_italic,
+                              dc->font_obj->font_shear,
                               dc->font_obj->font_underline);
     int ox = dc->org_x + dc->vp_x + x, oy = dc->org_y + dc->vp_y + y;
     for (int v = 0; v < s.h; v++)
@@ -802,7 +804,7 @@ static BOOL text_out_angled(HDC dc, const ween_strike *f, int x, int y,
     ween_surface_clear(&s, none);
     ween_strike_draw_styled_w(f, &s, 0, 0, text, len,
                               cr_to_px(dc->text_color),
-                              dc->font_obj->font_italic,
+                              dc->font_obj->font_shear,
                               dc->font_obj->font_underline);
     double a = angle * 3.14159265358979323846 / 1800.0;
     double c = cos(a), sn = sin(a);
@@ -856,7 +858,7 @@ BOOL TextOutW(HDC dc, int x, int y, LPCWSTR text, int len)
     ween_strike_draw_styled_w(f, dc->s, dc->org_x + dc->vp_x + x,
                               dc->org_y + dc->vp_y + y, text, len,
                               cr_to_px(dc->text_color),
-                              dc->font_obj ? dc->font_obj->font_italic : 0,
+                              dc->font_obj ? dc->font_obj->font_shear : 0,
                               dc->font_obj ? dc->font_obj->font_underline : 0);
     return TRUE;
 }
