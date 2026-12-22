@@ -185,7 +185,12 @@ one is sheared as before.
 Measured against Windows 2000 with its own Arial, regular and bold, 9 to
 40 pixels: 24 glyphs of 13 952 differ, each by one pixel; every advance
 and every line metric is the same. At 2 to 8 pixels, the four styles:
-437 glyphs of 6 104 differ, 5 of them at 8 pixels.
+197 glyphs of 6 104 differ, 29 of them regular or bold.
+
+A glyph taller than the line of the font is cut to it as Windows does:
+the box is cut at the ascent and the descent, and the rows that fit are
+taken from the top of the glyph. An accented capital of Arial at 7
+pixels moves down a row and loses its last row.
 
 A font says at which sizes it wants drop-out control (`SCANCTRL`).
 Arial Bold wants none; Arial wants it up to 17 pixels, the italics up

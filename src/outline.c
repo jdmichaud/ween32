@@ -220,10 +220,21 @@ int ween_outline_draw(ween_outline *f, int ppem, unsigned glyph, ween_outline_gl
             }
     result = 0;
     if (x1 < 0) goto done;
+    /* Windows 2000 keeps a glyph inside the line of the font: the box is
+     * cut at the ascent and at the descent, and the rows that fit are
+     * taken from the top of the glyph. So a capital with an accent that
+     * is one row too tall moves down a row and loses its last row
+     * (Arial at 7 pixels). */
+    int ascent, descent;
+    ween_outline_line(f, ppem, &ascent, &descent);
+    int top = map.bottom + y1 + 1, bottom = map.bottom + y0 + 1; /* the first and last row, counted up from the baseline */
+    if (top > ascent) top = ascent;
+    if (bottom < 1 - descent) bottom = 1 - descent;
+    if (bottom > top) goto done;
     out->width = x1 - x0 + 1;
-    out->rows = y1 - y0 + 1;
+    out->rows = top - bottom + 1;
     out->left = map.left + x0;
-    out->top = map.bottom + y1 + 1;
+    out->top = top;
     out->bits = malloc((size_t)out->width * (size_t)out->rows);
     if (!out->bits) {
         *out = (ween_outline_glyph){0};
