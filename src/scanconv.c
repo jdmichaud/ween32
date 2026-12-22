@@ -14,7 +14,8 @@
  *    nearest pixel edge) gives way to the other one;
  *  - but not when it is a stub: on each side of its line, the outline
  *    must cross twice the three other sides of the square of the four
- *    centres around the span.
+ *    centres around the span. A glyph that no line of the other
+ *    direction passes through has no stub test.
  */
 #include "scanconv.h"
 
@@ -285,6 +286,8 @@ typedef struct Pass {
     /* The box of the glyph in pixels: its extremes rounded to the nearest
      * pixel edge. Columns box_x0 to box_x1 - 1, lines box_y0 to box_y1 - 1. */
     long box_x0, box_x1, box_y0, box_y1;
+    /* Whether a column, a line, passes through the glyph at a centre. */
+    int has_columns, has_lines;
 } Pass;
 
 static void fill_row(void *ctx, long k, double from, double to) {
@@ -303,7 +306,10 @@ static void dropout(void *ctx, long k, double from, double to) {
     Pass *p = ctx;
     long lo = centre_floor(to), hi = centre_ceil(from);
     if (hi <= lo) return; /* the span holds a centre */
-    if (p->mode & WEEN_SCAN_NO_STUBS) {
+    /* No stub test for a glyph that no line of the other direction
+     * passes through: a stem thinner than a pixel between two columns
+     * keeps its two end pixels. */
+    if ((p->mode & WEEN_SCAN_NO_STUBS) && (p->rows ? p->has_columns : p->has_lines)) {
         int up = between(p->own, k + 1, lo, hi) + between(p->other, lo, k, k + 1) + between(p->other, hi, k, k + 1);
         int down = between(p->own, k - 1, lo, hi) + between(p->other, lo, k - 1, k) + between(p->other, hi, k - 1, k);
         if (up < 2 || down < 2) return;
@@ -364,7 +370,9 @@ int ween_scan_convert(const long *xs, const long *ys, const unsigned char *on, c
     if (build(segs, n, 1, k0, out->rows, &rows) || build(segs, n, 0, i0, out->width, &cols)) goto done;
 
     Pass pass = {out, &rows, &cols, 1, mode, floor_div(min_x + 32, 64), floor_div(max_x + 32, 64),
-                 floor_div(min_y + 32, 64), floor_div(max_y + 32, 64)};
+                 floor_div(min_y + 32, 64), floor_div(max_y + 32, 64),
+                 floor_div(max_x - 32, 64) >= floor_div(min_x - 32 + 63, 64),
+                 floor_div(max_y - 32, 64) >= floor_div(min_y - 32 + 63, 64)};
     spans(&rows, fill_row, &pass);
     spans(&cols, ends_column, &pass);
     for (int i = 0; i < n; i++) {

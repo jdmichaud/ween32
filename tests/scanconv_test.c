@@ -167,6 +167,21 @@ int main(void)
               "a curve is cut where it turns back in y, at a whole 1/64");
     }
     {
+        /* A glyph that no column passes through at a centre has no stub
+         * test: Arial `I` at 6 pixels, a stem between two columns, keeps
+         * its two end rows. Windows lights four pixels. */
+        const long xs[8] = { 36, 36, 72, 72, 160, 160, 288, 288 };
+        const long ys[8] = { 0, 275, 275, 0, 64, 192, 192, 64 };
+        static const unsigned char on8[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+        const int ends[2] = { 3, 7 };
+        CHECK(!strcmp(contours(xs, ys, on8, ends, 1, WEEN_SCAN_NO_STUBS, 0, 1, 0, 4), "../.#/.#/.#/.#"),
+              "a stem that no column passes through keeps its end rows");
+        /* With a second contour that a column passes through, the test
+         * is back and the end rows are stubs. */
+        CHECK(!strcmp(contours(xs, ys, on8, ends, 2, WEEN_SCAN_NO_STUBS, 0, 1, 0, 4), "../../.#/.#/.."),
+              "the end rows are stubs when a column passes through the glyph");
+    }
+    {
         ween_scan_bitmap m;
         CHECK(ween_scan_convert(NULL, NULL, NULL, NULL, 0, 0, &m) == 0 && m.bits == NULL && m.width == 0,
               "no contour, no pixel");
