@@ -185,7 +185,7 @@ one is sheared as before.
 Measured against Windows 2000 with its own Arial, regular and bold, 9 to
 40 pixels: 24 glyphs of 13 952 differ, each by one pixel; every advance
 and every line metric is the same. At 2 to 8 pixels, the four styles:
-61 glyphs of 6 104 differ.
+51 glyphs of 6 104 differ.
 
 A glyph taller than the line of the font is cut to it as Windows does:
 the box is cut at the ascent and the descent, and the rows that fit are

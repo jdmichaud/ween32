@@ -4,7 +4,8 @@
  *
  *  - the point between two control points is a whole 1/64, the half up;
  *  - a curve that turns back in y is cut where it turns, the three new
- *    points rounded to the nearest 1/64;
+ *    points rounded to the nearest 1/64; a curve that is level at an
+ *    end on a scan line is crossed there as a corner would be;
  *  - a pixel is lit when its centre is inside the outline (non-zero
  *    winding) or on it; but a centre exactly on the inside of a curve
  *    counts as on the side of the control point of the curve;
@@ -189,12 +190,18 @@ static int cross_one(const Seg *s, long c, int rows, Cross *out) {
             double r = sqrt(disc);
             roots[count++] = (-B - r) / (2 * A);
             roots[count++] = (-B + r) / (2 * A);
+        } else if (disc == 0) {
+            roots[count++] = -B / (2 * A); /* the curve is level on the line */
         }
     }
     for (int i = 0; i < count; i++) {
         double t = roots[i];
         if (t < 0 || t > 1) continue;
         double slope = 2 * A * t + B;
+        /* A curve that is level at one of its ends goes the way it bends
+         * there: up from its start when A > 0, up to its end when A < 0. */
+        if (slope == 0 && t == 0) slope = A;
+        if (slope == 0 && t == 1) slope = -A;
         /* half-open at the ends: an end counts only where the curve leaves upward */
         if (slope == 0 || (t == 0 && slope < 0) || (t == 1 && slope > 0)) continue;
         out[n].pos = (double)a0 * (1 - t) * (1 - t) + 2 * (double)a1 * t * (1 - t) + (double)a2 * t * t;

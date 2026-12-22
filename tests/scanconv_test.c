@@ -133,10 +133,12 @@ int main(void)
     }
     {
         /* Four control points and no point on the curve: a round dot. The
-         * points between them are whole 1/64, the half going up. */
+         * points between them are whole 1/64, the half going up. Its
+         * lowest point is on the line of row 0: a drop-out there, as
+         * under the lowest corner of a diamond (mode 0 keeps stubs). */
         const long xs[4] = { 0, 128, 256, 128 }, ys[4] = { 128, 256, 128, 0 };
         static const unsigned char off4[4] = { 0, 0, 0, 0 };
-        CHECK(!strcmp(one_contour(xs, ys, off4, 4, 0, 0, 3, 0, 3), "..../.##./.##./...."),
+        CHECK(!strcmp(one_contour(xs, ys, off4, 4, 0, 0, 3, 0, 3), "..../.##./.##./.#.."),
               "a contour of control points only is a closed curve");
     }
     {
@@ -192,6 +194,18 @@ int main(void)
         const int ends[2] = { 5, 9 };
         CHECK(!strcmp(contours(xs, ys, on10, ends, 2, WEEN_SCAN_NO_STUBS, 0, 0, 0, 4), "./#/#/#/#"),
               "an outline that touches the next line from below is no stub");
+    }
+    {
+        /* A curve that is level at its end on a scan line goes the way it
+         * bends: Arial `B` at 6 pixels, whose lower counter has its floor
+         * on the line of row 0 and rises from it in a curve. The pixel
+         * right of the floor is ink; Windows lights it. */
+        const long xs[43] = { 28, 28, 131, 163, 201, 222, 222, 222, 203, 184, 209, 236, 236, 236, 219, 195, 159, 133, 65, 124, 148, 159, 173, 187, 187, 187, 173, 149, 119, 65, 65, 133, 151, 158, 170, 187, 198, 198, 198, 182, 154, 128, 65 };
+        const long ys[43] = { 0, 275, 275, 275, 258, 224, 205, 187, 156, 146, 139, 104, 80, 60, 27, 9, 0, 0, 159, 159, 159, 163, 167, 186, 200, 214, 235, 242, 242, 242, 32, 32, 32, 34, 36, 47, 67, 80, 95, 118, 127, 127, 127 };
+        static const unsigned char on_b[43] = { 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1 };
+        const int ends[3] = { 17, 29, 42 };
+        CHECK(!strcmp(contours(xs, ys, on_b, ends, 3, WEEN_SCAN_NO_STUBS, 0, 3, 0, 3), "###./#.#./##.#/###."),
+              "a curve level at its end on a scan line is crossed once");
     }
     {
         ween_scan_bitmap m;
