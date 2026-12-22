@@ -140,6 +140,33 @@ int main(void)
               "a contour of control points only is a closed curve");
     }
     {
+        /* A centre exactly on the inside of a curve counts as on the side
+         * of the control point (the top of Arial's `9` at 55 pixels): the
+         * pixel is lit when the black is on that side, and not when it is
+         * on the side of the chord. The centre of pixel (18, 38) is the
+         * middle of the curve. */
+        const long cx[3] = { 957, 1194, 1391 }, cy[3] = { 2496, 2496, 2368 };
+        static const unsigned char curve3[3] = { 1, 0, 1 };
+        const long kx[4] = { 957, 1194, 1391, 1391 }, ky[4] = { 2496, 2496, 2368, 2496 };
+        static const unsigned char curve4[4] = { 1, 0, 1, 1 };
+        CHECK(!strcmp(one_contour(cx, cy, curve3, 3, WEEN_SCAN_NO_DROPOUTS, 18, 18, 38, 38), "."),
+              "a centre on a curve is not lit when the black is on the side of the chord");
+        CHECK(!strcmp(one_contour(kx, ky, curve4, 4, WEEN_SCAN_NO_DROPOUTS, 18, 18, 38, 38), "#"),
+              "and is lit when the black is on the side of the control point");
+    }
+    {
+        /* A curve that turns back in y is cut where it turns, the points
+         * of the cut rounded to 1/64: Arial Bold `\252` at 9 pixels, whose
+         * curve from (0, 329) by (18, 353) to (36, 352) turns just under
+         * the centre of pixel (0, 5). Windows leaves that pixel dark. */
+        const long xs[52] = { 64, 0, 7, 51, 95, 141, 164, 180, 187, 192, 192, 192, 192, 192, 192, 142, 138, 135, 109, 71, 38, 0, 0, 0, 18, 36, 50, 91, 115, 128, 128, 128, 122, 115, 98, 83, 76, 70, 64, 128, 122, 111, 81, 75, 64, 64, 64, 79, 91, 107, 128, 128 };
+        const long ys[52] = { 384, 384, 416, 448, 448, 448, 438, 431, 414, 404, 374, 311, 284, 265, 256, 256, 263, 276, 256, 256, 256, 287, 311, 329, 353, 352, 364, 372, 376, 380, 381, 383, 383, 384, 384, 384, 384, 384, 384, 346, 344, 343, 340, 339, 336, 330, 326, 320, 320, 320, 331, 341 };
+        static const unsigned char on_a[52] = { 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1 };
+        const int ends[2] = { 38, 51 };
+        CHECK(!strcmp(contours(xs, ys, on_a, ends, 2, WEEN_SCAN_NO_STUBS, 0, 2, 4, 6), "###/.##/###"),
+              "a curve is cut where it turns back in y, at a whole 1/64");
+    }
+    {
         ween_scan_bitmap m;
         CHECK(ween_scan_convert(NULL, NULL, NULL, NULL, 0, 0, &m) == 0 && m.bits == NULL && m.width == 0,
               "no contour, no pixel");

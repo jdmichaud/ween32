@@ -3,8 +3,11 @@
  * says how the outlines were compared):
  *
  *  - the point between two control points is a whole 1/64, the half up;
+ *  - a curve that turns back in y is cut where it turns, the three new
+ *    points rounded to the nearest 1/64;
  *  - a pixel is lit when its centre is inside the outline (non-zero
- *    winding) or on it;
+ *    winding) or on it; but a centre exactly on the inside of a curve
+ *    counts as on the side of the control point of the curve;
  *  - a span that holds no centre is a drop-out: it lights the pixel at
  *    its left (below, for a column) when neither neighbour is lit; a
  *    pixel outside the box of the glyph (its extremes rounded to the
@@ -54,10 +57,41 @@ static long centre_floor(double v) {
 }
 #define CENTRE(i) ((long)(i) * 64 + 32)
 
+/* v / q rounded to the nearest whole number, the half up; q > 0. */
+static long long nearest(long long v, long long q) {
+    long long n = 2 * v + q, d = 2 * q;
+    long long r = n / d;
+    return (n % d != 0 && n < 0) ? r - 1 : r;
+}
+
+/* Appends a curve, cut in two where it turns back in y: Windows fills
+ * with curves that only rise or only fall, and rounds the points of the
+ * cut to the nearest 1/64 (Arial Bold 9, `ª`; Arial 15, `µ`). */
+static void add_curve(Seg *segs, int *n, Seg s) {
+    int turns = (s.y1 > s.y0 && s.y1 > s.y2) || (s.y1 < s.y0 && s.y1 < s.y2);
+    if (!turns) {
+        segs[(*n)++] = s;
+        return;
+    }
+    /* The turn is at t = p / q. */
+    long long p = s.y0 - s.y1, q = s.y0 - 2 * s.y1 + s.y2;
+    if (q < 0) {
+        p = -p;
+        q = -q;
+    }
+    long ax = (long)nearest(s.x0 * q + p * (s.x1 - s.x0), q);
+    long bx = (long)nearest(s.x1 * q + p * (s.x2 - s.x1), q);
+    long mx = (long)nearest(s.x0 * q * q + 2 * p * q * (s.x1 - s.x0) + p * p * (s.x0 - 2 * s.x1 + s.x2), q * q);
+    long my = (long)nearest(s.y0 * q * q + 2 * p * q * (s.y1 - s.y0) + p * p * (s.y0 - 2 * s.y1 + s.y2), q * q);
+    segs[(*n)++] = (Seg){s.x0, s.y0, ax, my, mx, my, 1};
+    segs[(*n)++] = (Seg){mx, my, bx, my, s.x2, s.y2, 1};
+}
+
 static int segments(const long *xs, const long *ys, const unsigned char *on, const int *ends, int contours,
                     Seg **out) {
     int total = ends[contours - 1] + 1;
-    Seg *segs = malloc(sizeof(Seg) * (size_t)(2 * total + contours + 1));
+    /* a point gives two curves at most, each cut in two at most */
+    Seg *segs = malloc(sizeof(Seg) * (size_t)(4 * total + 2 * contours + 2));
     int n = 0, first = 0;
     if (!segs) return -1;
     for (int c = 0; c < contours; c++) {
@@ -96,7 +130,7 @@ static int segments(const long *xs, const long *ys, const unsigned char *on, con
                 }
                 if (!is_on && have) {
                     long mx = middle(kx, px), my = middle(ky, py);
-                    segs[n++] = (Seg){cx, cy, kx, ky, mx, my, 1};
+                    add_curve(segs, &n, (Seg){cx, cy, kx, ky, mx, my, 1});
                     cx = mx;
                     cy = my;
                     kx = px;
@@ -107,7 +141,7 @@ static int segments(const long *xs, const long *ys, const unsigned char *on, con
                     have = 1;
                 } else {
                     if (have)
-                        segs[n++] = (Seg){cx, cy, kx, ky, px, py, 1};
+                        add_curve(segs, &n, (Seg){cx, cy, kx, ky, px, py, 1});
                     else if (cx != px || cy != py)
                         segs[n++] = (Seg){cx, cy, cx, cy, px, py, 0};
                     cx = px;
@@ -157,6 +191,13 @@ static int cross_one(const Seg *s, long c, int rows, Cross *out) {
         /* half-open at the ends: an end counts only where the curve leaves upward */
         if (slope == 0 || (t == 0 && slope < 0) || (t == 1 && slope > 0)) continue;
         out[n].pos = (double)a0 * (1 - t) * (1 - t) + 2 * (double)a1 * t * (1 - t) + (double)a2 * t * t;
+        /* A centre exactly on the inside of a curve is on the side of
+         * its control point: the curve is taken a hair nearer to its
+         * chord (48 such centres in Arial, 9 to 128 pixels: 39 follow
+         * the rule). The ends of a curve do not move. */
+        double bulge = out[n].pos - ((double)a0 + ((double)a2 - (double)a0) * t);
+        if (bulge > 1e-9) out[n].pos -= 1e-6;
+        else if (bulge < -1e-9) out[n].pos += 1e-6;
         out[n++].dir = slope > 0 ? 1 : -1;
     }
     return n;

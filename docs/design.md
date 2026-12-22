@@ -174,7 +174,7 @@ Three parts do the work:
 | Part | File | What it does |
 |---|---|---|
 | FreeType 2.13.3, changed | `third_party/freetype` | Reads the font and runs its hinting with the rounding of the rasteriser of Windows 2000 |
-| Scan converter | `src/scanconv.c` | Turns the hinted outline into pixels by the rules of Windows 2000: fill, drop-outs, stubs |
+| Scan converter | `src/scanconv.c` | Turns the hinted outline into pixels by the rules of Windows 2000: fill, curves cut where they turn back in y, drop-outs, stubs |
 | Font layer | `src/outline.c` | The glyph, the advance (`hdmx`, `LTSH`, or hinted) and the line metrics (`VDMX`) of a size |
 
 A strike made this way measures a character with the width it draws it
@@ -183,7 +183,7 @@ by slant: an italic file serves the italic fonts, and a family without
 one is sheared as before.
 
 Measured against Windows 2000 with its own Arial, regular and bold, 9 to
-40 pixels: 41 glyphs of 13 952 differ, each by one pixel; every advance
+40 pixels: 36 glyphs of 13 952 differ, each by one pixel; every advance
 and every line metric is the same. Below 9 pixels about one glyph in six
 differs by a pixel or more.
 
