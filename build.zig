@@ -119,8 +119,7 @@ pub fn build(b: *std.Build) void {
 /// its TrueType driver are replaced by those of third_party/freetype.
 fn addOutlineFonts(b: *std.Build, lib_mod: *std.Build.Module) void {
     const dep = b.lazyDependency("freetype_src", .{}) orelse return;
-    // The archive of the tag unpacks one folder down.
-    const root = dep.path("freetype-VER-2-13-3");
+    const root = dep.path("");
     const ft_flags: []const []const u8 = &.{
         "-DFT2_BUILD_LIBRARY",
         "-DFT_CONFIG_MODULES_H=<ftmodule.h>",

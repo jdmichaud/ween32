@@ -36,7 +36,7 @@
         // together (see its README.md).
         .freetype_src = .{
             .url = "https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz",
-            .hash = "N-V-__8AAKfbpwDOcw1K7-9qt7LCJxGYg5Du1WTMTb0VA_7p",
+            .hash = "N-V-__8AAKfbpwAXnUJ6TJEaqZGWgp6F_8OhiLErejRxQ7Y5",
             .lazy = true,
         },
     },
