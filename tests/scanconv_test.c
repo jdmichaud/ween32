@@ -182,6 +182,18 @@ int main(void)
               "the end rows are stubs when a column passes through the glyph");
     }
     {
+        /* An outline that only touches a side of the square crosses it
+         * twice: Arial `!` at 5 pixels. The top of the dot lies on the
+         * line of row 0, under the thin end of the stem, so the span of
+         * row 1 is no stub. Windows lights the four rows. */
+        const long xs[10] = { 36, 28, 28, 62, 62, 54, 29, 29, 61, 61 };
+        const long ys[10] = { 57, 178, 229, 229, 178, 57, 0, 32, 32, 0 };
+        static const unsigned char on10[10] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+        const int ends[2] = { 5, 9 };
+        CHECK(!strcmp(contours(xs, ys, on10, ends, 2, WEEN_SCAN_NO_STUBS, 0, 0, 0, 4), "./#/#/#/#"),
+              "an outline that touches the next line from below is no stub");
+    }
+    {
         ween_scan_bitmap m;
         CHECK(ween_scan_convert(NULL, NULL, NULL, NULL, 0, 0, &m) == 0 && m.bits == NULL && m.width == 0,
               "no contour, no pixel");

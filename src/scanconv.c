@@ -14,7 +14,8 @@
  *    nearest pixel edge) gives way to the other one;
  *  - but not when it is a stub: on each side of its line, the outline
  *    must cross twice the three other sides of the square of the four
- *    centres around the span. A glyph that no line of the other
+ *    centres around the span, their ends included; an outline that only
+ *    touches a side crosses it twice. A glyph that no line of the other
  *    direction passes through has no stub test.
  */
 #include "scanconv.h"
@@ -37,6 +38,11 @@ typedef struct Lines {
     int first, count; /* index of the first line, number of lines */
     int *start;       /* count + 1 offsets into `all` */
     Cross *all;
+    /* The same crossings with the ends of a segment taken the other way
+     * round: an end counts where the outline leaves downward. The two
+     * lists differ only where the outline touches the line. */
+    int *other_start;
+    Cross *other;
 } Lines;
 
 static long middle(long a, long b) {
@@ -243,16 +249,58 @@ static int build(const Seg *segs, int n, int rows, int first, int count, Lines *
         qsort(out->all + out->start[k], (size_t)(used - out->start[k]), sizeof(Cross), by_pos);
     }
     out->start[count] = used;
+    out->other_start = malloc(sizeof(int) * (size_t)(count + 1));
+    out->other = malloc(sizeof(Cross) * (room + 1));
+    if (!out->other_start || !out->other) return -1;
+    used = 0;
+    for (int k = 0; k < count; k++) {
+        long c = CENTRE(first + k);
+        out->other_start[k] = used;
+        for (int i = 0; i < n; i++) {
+            /* the mirror image of the segment about the line 0 */
+            Seg m = segs[i];
+            if (rows) {
+                m.y0 = -m.y0;
+                m.y1 = -m.y1;
+                m.y2 = -m.y2;
+            } else {
+                m.x0 = -m.x0;
+                m.x1 = -m.x1;
+                m.x2 = -m.x2;
+            }
+            long lo = rows ? m.y0 : m.x0, hi = lo;
+            long v1 = rows ? m.y1 : m.x1, v2 = rows ? m.y2 : m.x2;
+            if (v1 < lo) lo = v1;
+            if (v2 < lo) lo = v2;
+            if (v1 > hi) hi = v1;
+            if (v2 > hi) hi = v2;
+            if (-c < lo || -c > hi) continue;
+            used += cross_one(&m, -c, rows, out->other + used);
+        }
+        qsort(out->other + out->other_start[k], (size_t)(used - out->other_start[k]), sizeof(Cross), by_pos);
+    }
+    out->other_start[count] = used;
     return 0;
 }
 
-/* Crossings of the line `k` strictly between the centres `a` and `b`. */
+/* How often the outline meets the line `k` from the centre `a` to the
+ * centre `b`, both included. An outline that only touches the line
+ * meets it twice, whichever side it comes from: of the two lists of the
+ * line, the one that holds more at a place counts there. */
 static int between(const Lines *lines, long k, long a, long b) {
     if (k < lines->first || k >= lines->first + lines->count) return 0;
     int n = 0;
     double lo = (double)CENTRE(a), hi = (double)CENTRE(b);
-    for (int i = lines->start[k - lines->first]; i < lines->start[k - lines->first + 1]; i++)
-        if (lines->all[i].pos > lo && lines->all[i].pos < hi) n++;
+    const Cross *x = lines->all + lines->start[k - lines->first], *xe = lines->all + lines->start[k - lines->first + 1];
+    const Cross *y = lines->other + lines->other_start[k - lines->first],
+                *ye = lines->other + lines->other_start[k - lines->first + 1];
+    while (x < xe || y < ye) {
+        double pos = x < xe && (y >= ye || x->pos <= y->pos) ? x->pos : y->pos;
+        int nx = 0, ny = 0;
+        for (; x < xe && fabs(x->pos - pos) < 1e-5; x++) nx++;
+        for (; y < ye && fabs(y->pos - pos) < 1e-5; y++) ny++;
+        if (pos >= lo && pos <= hi) n += nx > ny ? nx : ny;
+    }
     return n;
 }
 
@@ -393,8 +441,12 @@ done:
     free(segs);
     free(rows.start);
     free(rows.all);
+    free(rows.other_start);
+    free(rows.other);
     free(cols.start);
     free(cols.all);
+    free(cols.other_start);
+    free(cols.other);
     if (result) ween_scan_free(out);
     return result;
 }
