@@ -183,9 +183,17 @@ by slant: an italic file serves the italic fonts, and a family without
 one is sheared as before.
 
 Measured against Windows 2000 with its own Arial, regular and bold, 9 to
-40 pixels: 36 glyphs of 13 952 differ, each by one pixel; every advance
+40 pixels: 24 glyphs of 13 952 differ, each by one pixel; every advance
 and every line metric is the same. Below 9 pixels about one glyph in six
 differs by a pixel or more.
+
+A stub is found by following the outline, not by counting what crosses
+the square around the span. From 9 pixels up Windows agrees on every
+drop-out where the two differ (22 of 22: the tail of the bold `ß`, the
+bar of `ð`, `@`, `®`). At 7 and 8 pixels it does not: there Windows
+keeps a stub when another edge crosses the square (18 of 21). The rule
+that gives both is not known; the sizes a program draws most are served
+by the first.
 
 FreeType is under the FreeType License (`third_party/freetype/FTL.TXT`),
 not MIT. A program built with the option must carry the notice of
