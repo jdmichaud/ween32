@@ -1124,6 +1124,16 @@ int IntersectClipRect(HDC dc, int left, int top, int right, int bottom)
     return right <= left || bottom <= top ? NULLREGION : SIMPLEREGION;
 }
 
+/* Only the NULL region, which removes the clip: the DC draws again in all of
+ * its own area. There are no regions to select here. */
+int SelectClipRgn(HDC dc, HRGN region)
+{
+    if (!dc || region)
+        return ERROR;
+    dc->clip_rect_set = 0;
+    return SIMPLEREGION;
+}
+
 BOOL DrawFocusRect(HDC dc, const RECT *rect)
 {
     RECT saved;

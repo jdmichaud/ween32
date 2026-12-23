@@ -643,6 +643,11 @@ static void test_clip_rect(void)
     FillRect(dc, &all, black);
     CHECK(GetPixel(dc, 15, 10) == RGB(255, 255, 255),
           "so what the first rectangle left out stays out");
+    /* and the NULL region takes the clip away */
+    CHECK(SelectClipRgn(dc, NULL) == SIMPLEREGION, "SelectClipRgn takes NULL");
+    FillRect(dc, &all, black);
+    CHECK(GetPixel(dc, 30, 18) == RGB(0, 0, 0),
+          "after which the whole context is drawn in again");
     DeleteDC(dc);
     DeleteObject(bmp);
 }

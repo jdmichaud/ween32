@@ -2300,6 +2300,11 @@ BOOL DrawFocusRect(HDC dc, const RECT *rect);
 #define SIMPLEREGION 2
 #define COMPLEXREGION 3
 int IntersectClipRect(HDC dc, int left, int top, int right, int bottom);
+/* A region is only ever NULL here: SelectClipRgn(dc, NULL) takes away what
+ * IntersectClipRect narrowed, which is how a painter that clipped one thing
+ * goes on to draw the rest. */
+typedef struct ween_gdiobj *HRGN;
+int SelectClipRgn(HDC dc, HRGN region);
 
 /* The pixels of a bitmap, as a device-independent bitmap: how a program that
  * has to write a .bmp file, or work on the picture a pixel at a time, gets
