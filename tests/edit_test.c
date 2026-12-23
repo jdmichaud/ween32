@@ -660,6 +660,38 @@ int main(void)
                   "the first's, in the same column");
         }
 
+        {
+            /* EM_SETRECT: the formatting rectangle of a field of many
+             * lines. The first line starts at its top, and giving none
+             * brings the field's own back. A field of one line does not
+             * listen. */
+            LRESULT before = SendMessageA(f3, EM_POSFROMCHAR, 0, 0);
+            RECT want = { 1, 0, 195, 56 }, got = { 9, 9, 9, 9 };
+            LRESULT after, back;
+            HWND one = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "x",
+                                       WS_CHILD | WS_VISIBLE, 10, 80, 100, 20,
+                                       host3, NULL, NULL, NULL);
+            LRESULT one_before = SendMessageA(one, EM_POSFROMCHAR, 0, 0);
+            SendMessageA(f3, EM_SETRECT, 0, (LPARAM)&want);
+            after = SendMessageA(f3, EM_POSFROMCHAR, 0, 0);
+            SendMessageA(f3, EM_GETRECT, 0, (LPARAM)&got);
+            CHECK((short)HIWORD(before) == 1 && (short)HIWORD(after) == 0 &&
+                      (short)LOWORD(after) == (short)LOWORD(before),
+                  "EM_SETRECT with a top of nought lifts the first line of a "
+                  "bordered field from row 1 to row 0, in the same column");
+            CHECK(got.left == 1 && got.top == 0 && got.right == 195 &&
+                      got.bottom == 56,
+                  "and EM_GETRECT answers the rectangle that was given");
+            SendMessageA(f3, EM_SETRECT, 0, 0);
+            back = SendMessageA(f3, EM_POSFROMCHAR, 0, 0);
+            CHECK(back == before,
+                  "EM_SETRECT with no rectangle brings the field's own back");
+            SendMessageA(one, EM_SETRECT, 0, (LPARAM)&want);
+            CHECK(SendMessageA(one, EM_POSFROMCHAR, 0, 0) == one_before,
+                  "a field of one line ignores EM_SETRECT");
+            DestroyWindow(one);
+        }
+
         /* The boundary, which is the part that was wrong before it was
          * measured: a field refuses the position *after* its last character,
          * and an empty one refuses everything. */

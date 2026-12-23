@@ -842,6 +842,10 @@ static LRESULT scrollbar_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
  * half of its blink. */
 typedef struct {
     int left_margin, right_margin; /* -1 until the app says otherwise */
+    /* The formatting rectangle a program gave with EM_SETRECT, and whether
+     * it gave one: a field of many lines only, as in win32. */
+    RECT fmt;
+    int has_fmt;
     int caret, anchor;
     int caret_on;
     /* Whether what is in the field has been edited since the program last
@@ -1007,13 +1011,39 @@ static int edit_default_margin(const struct ween_wnd *wnd)
     return ((sum + 26) / 52) / 2;
 }
 
-/* The left inset of an edit's text: the border pixel and the left margin. */
+/* The formatting rectangle: where a field lays its text out, in client
+ * pixels. The client area less the pixel a bordered field gives up on each
+ * side, unless the program said otherwise with EM_SETRECT -- which only a
+ * field of many lines listens to. The margins are inside it.
+ *
+ * **The rectangle given is taken as it is** (win32 as its documentation
+ * reads, not checked on the machine: whether a field with a client edge
+ * insets the given rectangle again is not measured). */
+static void edit_format_rect(HWND wnd, RECT *r)
+{
+    ween_edit *e = edit_state(wnd);
+    int inset = ween_border_width(wnd) ? 1 : 0;
+    if ((wnd->style & ES_MULTILINE) && e && e->has_fmt) {
+        *r = e->fmt;
+        return;
+    }
+    GetClientRect(wnd, r);
+    r->left += inset;
+    r->top += inset;
+    r->right -= inset;
+    r->bottom -= inset;
+}
+
+/* The left inset of an edit's text: the formatting rectangle's left and the
+ * left margin. */
 static int edit_margin(HWND wnd)
 {
     ween_edit *m = edit_state(wnd);
     int margin = m && m->left_margin >= 0 ? m->left_margin
                                           : edit_default_margin(wnd);
-    return (ween_border_width(wnd) ? 1 : 0) + margin;
+    RECT fr;
+    edit_format_rect(wnd, &fr);
+    return fr.left + margin;
 }
 
 /* Where a field's text begins, in client pixels. The border and the margin,
@@ -1082,11 +1112,10 @@ static int edit_line_height(HWND wnd)
 static int edit_visible_lines(HWND wnd)
 {
     RECT r;
-    int inset = ween_border_width(wnd) ? 1 : 0;
     int line = edit_line_height(wnd);
     int rows;
-    GetClientRect(wnd, &r);
-    rows = line > 0 ? (r.bottom - r.top - 2 * inset) / line : 0;
+    edit_format_rect(wnd, &r);
+    rows = line > 0 ? (r.bottom - r.top) / line : 0;
     return rows > 0 ? rows : 1;
 }
 
@@ -1096,13 +1125,14 @@ static int edit_index_at_point(HWND wnd, int x, int y)
 {
     const ween_strike *f = wnd->font ? wnd->font : ween_gui_font();
     ween_edit *e = edit_state(wnd);
-    int line, start, n, best, bestd, inset;
+    int line, start, n, best, bestd;
+    RECT fr;
     if (!f)
         return 0;
     if (!(wnd->style & ES_MULTILINE))
         return edit_index_at(wnd, x);
-    inset = ween_border_width(wnd) ? 1 : 0;
-    line = (y - inset) / edit_line_height(wnd);
+    edit_format_rect(wnd, &fr);
+    line = (y - fr.top) / edit_line_height(wnd);
     if (line < 0)
         line = 0;
     line += e ? e->first_visible : 0;
@@ -1169,7 +1199,6 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     /* A field-bordered edit gives up one pixel on each side, and the format
      * rect is inset by the margins on top of that -- which are nothing until
      * the application says otherwise; see edit_margin. */
-    int inset = ween_border_width(wnd) ? 1 : 0;
     int margin = edit_default_margin(wnd); /* see edit_margin */
     int rmargin = margin;
     {   /* unless the application said what the margins are */
@@ -1185,7 +1214,9 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
      * knows all of that, and EM_POSFROMCHAR asks the same function, so the
      * caret and the answer cannot drift apart. */
     int tx = edit_text_x(wnd);
-    int ty = inset;
+    RECT fr;
+    edit_format_rect(wnd, &fr);
+    int ty = fr.top;
     (void)margin;
     (void)rmargin;
     {
@@ -1207,7 +1238,7 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         if (multi && e && e->first_visible > 0)
             p = shown + ween_text_line_start(shown, e->first_visible);
         while (*p) {
-            if (multi && ty + line > cr.bottom - inset)
+            if (multi && ty + line > fr.bottom)
                 break;
             const char *nl = strchr(p, '\n');
             int n = nl ? (int)(nl - p) : (int)strlen(p);
@@ -1256,10 +1287,8 @@ static void edit_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
             int start = multi ? ween_text_line_start(shown, row) : 0;
             int cx = tx + ween_strike_pen(f, shown + start,
                                           e->caret - start);
-            int cy = inset + (row - (multi && e ? e->first_visible : 0)) * line;
-            RECT cr;
-            GetClientRect(wnd, &cr);
-            if (cy >= inset && (!multi || cy + line <= cr.bottom - inset))
+            int cy = fr.top + (row - (multi && e ? e->first_visible : 0)) * line;
+            if (cy >= fr.top && (!multi || cy + line <= fr.bottom))
                 ween_surface_invert_vline(&top->surface, ox + cx, oy + cy,
                                           line);
         }
@@ -1426,6 +1455,26 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     int len = (int)strlen(wnd->text);
 
     switch (msg) {
+    case EM_SETRECT:
+    case EM_SETRECTNP:
+        /* The formatting rectangle of a field of many lines; a field of one
+         * line ignores the message, as in win32. NP is the same without the
+         * repaint. */
+        if (e && (wnd->style & ES_MULTILINE)) {
+            if (lp) {
+                e->fmt = *(const RECT *)lp;
+                e->has_fmt = 1;
+            } else {
+                e->has_fmt = 0;
+            }
+            if (msg == EM_SETRECT)
+                InvalidateRect(wnd, NULL, TRUE);
+        }
+        return 0;
+    case EM_GETRECT:
+        if (lp)
+            edit_format_rect(wnd, (RECT *)lp);
+        return 0;
     case EM_SETMARGINS:
         if (e) {
             if (wp & EC_LEFTMARGIN)
@@ -1490,8 +1539,11 @@ static LRESULT edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 (pf ? ween_strike_pen(pf, shown + start, at - start)
                     : at - start);
         }
-        y = (ween_border_width(wnd) ? 1 : 0) +
-            (row - (multi && e ? e->first_visible : 0)) * line;
+        {
+            RECT fr;
+            edit_format_rect(wnd, &fr);
+            y = fr.top + (row - (multi && e ? e->first_visible : 0)) * line;
+        }
         return (LRESULT)MAKELONG((short)x, (short)y);
     }
     case EM_CHARFROMPOS: {
@@ -2916,11 +2968,14 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
         }
         return;
     }
-    FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+    /* **A disabled combo is on the face, its item and its arrow greyed**
+     * (Excel's Data Validation, the Data box under Allow: Any value). */
+    int off = (wnd->style & WS_DISABLED) != 0;
+    FillRect(dc, &r, GetSysColorBrush(off ? COLOR_BTNFACE : COLOR_WINDOW));
     /* the drop-down button, and its arrow: the same glyph a scroll bar's
      * down arrow uses */
     ween_classic_scroll_arrow(&top->surface, ox + r.right - btn, oy, btn,
-                              r.bottom - r.top, 1, 0, 0);
+                              r.bottom - r.top, 1, off, 0);
     if (it && it->edit) {
         /* a field that can be typed in draws its own text: what is left for
          * the combo is the picture that stands beside it, and only while what
@@ -2946,7 +3001,7 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
     }
     if (it && it->cursel >= 0 && it->cursel < it->count) {
         int tx = 2;
-        int focus = combo_shows_focus(wnd);
+        int focus = !off && combo_shows_focus(wnd);
         /* The field shows the item's image but not its indent: it is what
          * you are looking at, not where it sits in the tree. One in, with the
          * label four past it and three down, which is where the machine's
@@ -2982,7 +3037,9 @@ static void combo_paint(HWND wnd, HDC dc, const PAINTSTRUCT *ps)
                 DrawFocusRect(dc, &bar);
                 return;
             }
-            SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+            SetTextColor(dc, GetSysColor(off ? COLOR_GRAYTEXT
+                                             : COLOR_WINDOWTEXT));
+            SetBkColor(dc, GetSysColor(off ? COLOR_BTNFACE : COLOR_WINDOW));
             TextOutA(dc, tx, (c.bottom - 1 - cell) / 2, it->item[it->cursel], -1);
         }
     }

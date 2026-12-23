@@ -200,6 +200,30 @@ int main(void)
     }
 
     {
+        /* A disabled drop-down is on the face, its item greyed; enabled
+         * again it is white with a black item. */
+        int x, y, black = 0, grey = 0;
+        CHECK(px(300, 130) == WEEN_WHITE,
+              "an enabled drop-down has a white field");
+        EnableWindow(drop, FALSE);
+        InvalidateRect(drop, NULL, TRUE);
+        ween_flush_paint();
+        for (y = 123; y < 138; y++)
+            for (x = 203; x < 330; x++) {
+                black += px(x, y) == WEEN_BLACK;
+                grey += px(x, y) == WEEN_SHADOW;
+            }
+        CHECK(px(300, 130) == WEEN_FACE,
+              "a disabled drop-down has its field on the face");
+        CHECK(black == 0 && grey > 10,
+              "and its item in grey, with no black left in it");
+        EnableWindow(drop, TRUE);
+        InvalidateRect(drop, NULL, TRUE);
+        ween_flush_paint();
+        CHECK(px(300, 130) == WEEN_WHITE, "enabled again, it is white again");
+    }
+
+    {
         /* the heading: face, with an etched line down its right and along
          * its bottom; past it, the face with the same bottom line */
         int ox = 12, oy = 202, h = 17;
