@@ -2627,13 +2627,30 @@ static LRESULT listbox_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_KEYDOWN:
         it = items_of(wnd);
-        if (it && (wp == VK_UP || wp == VK_DOWN)) {
-            int next = it->cursel + (wp == VK_DOWN ? 1 : -1);
-            if (next >= 0 && next < it->count) {
-                RECT cr;
-                int ih = item_height(wnd), visible;
-                GetClientRect(wnd, &cr);
-                visible = cr.bottom / (ih ? ih : 1);
+        if (it && (wp == VK_UP || wp == VK_DOWN || wp == VK_HOME ||
+                   wp == VK_END || wp == VK_PRIOR || wp == VK_NEXT)) {
+            RECT cr;
+            int ih = item_height(wnd), visible, page, next;
+            GetClientRect(wnd, &cr);
+            visible = cr.bottom / (ih ? ih : 1);
+            /* Home and End go to the ends; Page Up and Page Down move by
+             * the rows in view less one, so that a row stays in sight
+             * (win32 as Claude knows it, not checked: there the first
+             * press goes to the edge of the view). Past an end, they stop
+             * on it. */
+            page = visible > 1 ? visible - 1 : 1;
+            next = wp == VK_HOME   ? 0
+                   : wp == VK_END  ? it->count - 1
+                   : wp == VK_PRIOR ? it->cursel - page
+                   : wp == VK_NEXT ? it->cursel + page
+                   : it->cursel + (wp == VK_DOWN ? 1 : -1);
+            if (wp != VK_UP && wp != VK_DOWN) {
+                if (next < 0)
+                    next = 0;
+                if (next > it->count - 1)
+                    next = it->count - 1;
+            }
+            if (next >= 0 && next < it->count && next != it->cursel) {
                 it->cursel = next;
                 if (next < it->top) /* scroll to keep it in view */
                     it->top = next;

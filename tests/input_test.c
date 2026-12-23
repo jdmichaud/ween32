@@ -292,6 +292,38 @@ int main(void)
     CHECK(SendMessageA(g_list, LB_GETCURSEL, 0, 0) == 1,
           "the wheel did not change the selection");
 
+    {
+        /* Home, End and the page keys walk the list as the arrows do */
+        int changed = g_list_changed;
+        SendMessageA(g_list, WM_KEYDOWN, VK_END, 1);
+        CHECK(SendMessageA(g_list, LB_GETCURSEL, 0, 0) == 4,
+              "End selects the last row of a list box");
+        CHECK(g_list_changed == changed + 1, "and the list says so");
+        SendMessageA(g_list, WM_KEYDOWN, VK_END, 1);
+        CHECK(g_list_changed == changed + 1,
+              "End on the last row changes nothing");
+        SendMessageA(g_list, WM_KEYDOWN, VK_HOME, 1);
+        CHECK(SendMessageA(g_list, LB_GETCURSEL, 0, 0) == 0,
+              "Home selects the first row");
+        CHECK(SendMessageA(g_list, LB_GETTOPINDEX, 0, 0) == 0,
+              "and brings it into view");
+        SendMessageA(g_list, WM_KEYDOWN, VK_NEXT, 1);
+        CHECK(SendMessageA(g_list, LB_GETCURSEL, 0, 0) > 0 &&
+                  SendMessageA(g_list, LB_GETCURSEL, 0, 0) < 4,
+              "Page Down moves by less than the list");
+        SendMessageA(g_list, WM_KEYDOWN, VK_NEXT, 1);
+        SendMessageA(g_list, WM_KEYDOWN, VK_NEXT, 1);
+        CHECK(SendMessageA(g_list, LB_GETCURSEL, 0, 0) == 4,
+              "Page Down stops on the last row");
+        SendMessageA(g_list, WM_KEYDOWN, VK_PRIOR, 1);
+        SendMessageA(g_list, WM_KEYDOWN, VK_PRIOR, 1);
+        SendMessageA(g_list, WM_KEYDOWN, VK_PRIOR, 1);
+        CHECK(SendMessageA(g_list, LB_GETCURSEL, 0, 0) == 0,
+              "Page Up stops on the first row");
+        /* the checks below read the state the mouse left */
+        SendMessageA(g_list, LB_SETCURSEL, 1, 0);
+    }
+
     CHECK(SendMessageA(g_track, TBM_GETPOS, 0, 0) == 10,
           "dragging the trackbar moved it to the end of its range");
     CHECK(g_scrolled > 0, "the trackbar sent WM_HSCROLL while dragging");
