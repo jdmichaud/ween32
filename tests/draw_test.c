@@ -201,6 +201,23 @@ static void test_shapes(void)
               GetPixel(dc, 4, 4) != RGB(0, 0, 0),
           "an ellipse touches the middle of its box's edge, not the corner");
 
+    /* A flat ellipse: its outline is the same turned upside down. The upper
+     * half was joined one row late, and the top row came out a few pixels
+     * wide over a bottom row of the right width. */
+    fill_white(dc, 32, 32);
+    Ellipse(dc, 1, 4, 31, 14);
+    {
+        int same = 1, top = 0;
+        for (int y = 4; y < 14; y++)
+            for (int x = 0; x < 32; x++)
+                if (GetPixel(dc, x, y) != GetPixel(dc, x, 17 - y))
+                    same = 0;
+        for (int x = 0; x < 32; x++)
+            top += GetPixel(dc, x, 4) == RGB(0, 0, 0);
+        CHECK(same, "the outline of an ellipse mirrors top to bottom");
+        CHECK(top > 6, "and its top row is as wide as its bottom row");
+    }
+
     DeleteDC(dc);
     DeleteObject(bmp);
 }
