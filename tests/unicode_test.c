@@ -26,10 +26,13 @@ static int g_failures = 0;
 
 enum { W = 80, H = 20 };
 
+static HBITMAP g_bmp;
+
 static HDC scratch(void)
 {
     HDC dc = CreateCompatibleDC(NULL);
-    SelectObject(dc, CreateCompatibleBitmap(dc, W, H));
+    g_bmp = CreateCompatibleBitmap(dc, W, H);
+    SelectObject(dc, g_bmp);
     return dc;
 }
 
@@ -149,6 +152,8 @@ int main(void)
         CHECK(back[0] == '?', "a character 1252 has not becomes a question mark");
     }
 
+    DeleteDC(dc);
+    DeleteObject(g_bmp);
     if (g_failures) {
         printf("unicode_test: %d failed\n", g_failures);
         return 1;

@@ -336,7 +336,8 @@ static void test_pattern_brush(void)
 {
     static const unsigned char bits[16] = { 0x55, 0, 0xAA, 0, 0x55, 0, 0xAA, 0,
                                             0x55, 0, 0xAA, 0, 0x55, 0, 0xAA, 0 };
-    HDC dc = scratch(16, 16, NULL);
+    HBITMAP own;
+    HDC dc = scratch(16, 16, &own);
     HBITMAP mono = CreateBitmap(8, 8, 1, 1, bits);
     HBRUSH brush = CreatePatternBrush(mono);
     RECT r = { 0, 0, 16, 16 };
@@ -408,6 +409,7 @@ static void test_pattern_brush(void)
         SetBrushOrgEx(dc, 0, 0, NULL);
     }
     DeleteDC(dc);
+    DeleteObject(own);
 }
 
 /* A SCROLLBAR control fills its track with what its parent answers to
@@ -636,7 +638,8 @@ static void test_turned_text(void)
 {
     enum { W = 64, H = 64, X = 32, Y = 32 };
     static int level[H][W];
-    HDC dc = scratch(W, H, NULL);
+    HBITMAP own;
+    HDC dc = scratch(W, H, &own);
     LOGFONTA lf = { 0 };
     lf.lfHeight = -11;
     strcpy(lf.lfFaceName, "Tahoma");
@@ -689,6 +692,7 @@ static void test_turned_text(void)
     }
     DeleteObject(flat);
     DeleteDC(dc);
+    DeleteObject(own);
 }
 
 /* Text at any angle: each inked pixel, turned back about the reference
@@ -698,7 +702,8 @@ static void test_angled_text(void)
 {
     enum { W = 96, H = 96, X = 40, Y = 48 };
     static int level[H][W];
-    HDC dc = scratch(W, H, NULL);
+    HBITMAP own;
+    HDC dc = scratch(W, H, &own);
     LOGFONTA lf = { 0 };
     lf.lfHeight = -11;
     strcpy(lf.lfFaceName, "Tahoma");
@@ -759,6 +764,7 @@ static void test_angled_text(void)
     }
     DeleteObject(flat);
     DeleteDC(dc);
+    DeleteObject(own);
 }
 
 static void put16(unsigned char *p, unsigned v)
@@ -824,7 +830,8 @@ static void test_turned_widths(void)
     DWORD count = 0;
     HANDLE added = AddFontMemResourceEx(bytes, (DWORD)len, NULL, &count);
     CHECK(added && count == 1, "a Tahoma with turned widths is added");
-    HDC dc = scratch(W, H, NULL);
+    HBITMAP own;
+    HDC dc = scratch(W, H, &own);
     LOGFONTA lf = { 0 };
     lf.lfHeight = -11;
     lf.lfWeight = FW_NORMAL;
@@ -866,6 +873,7 @@ static void test_turned_widths(void)
     DeleteObject(over);
     DeleteObject(flat);
     DeleteDC(dc);
+    DeleteObject(own);
     RemoveFontMemResourceEx(added);
     free(bytes);
 }

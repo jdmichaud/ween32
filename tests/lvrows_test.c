@@ -163,6 +163,7 @@ int main(void)
         CHECK(a.right - a.left == 16 * zero + 16,
               "a font given after the pictures leaves the column as it was");
         DestroyWindow(lv);
+        DeleteObject(big);
     }
     /* Small Icons */
     {
@@ -282,6 +283,9 @@ int main(void)
         DestroyWindow(lv);
     }
 
+    /* the lists are the test's own: a view does not free a list it shares */
+    ImageList_Destroy(il16);
+    ImageList_Destroy(il24);
     DestroyWindow(g_host);
     printf("%s\n", g_failures ? "FAILED" : "all passed");
     return g_failures ? 1 : 0;

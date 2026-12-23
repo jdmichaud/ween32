@@ -596,7 +596,8 @@ int main(void)
         {
             /* the icon of a child is the button of its system menu: a press
              * asks the window for the menu, two presses to close */
-            static BYTE andb[4 * 4 / 8 + 4], xorb[4 * 4 * 4];
+            /* the AND mask has its rows padded to 16 bits: 4 rows of 2 bytes */
+            static BYTE andb[4 * 2], xorb[4 * 4 * 4];
             HICON icon = CreateIcon(NULL, 4, 4, 1, 32, andb, xorb);
             RECT fw;
             int ix, iy;
@@ -627,6 +628,7 @@ int main(void)
             pump();
             CHECK(g_closes == 1, "a second press at once sends WM_CLOSE");
             SendMessageA(edged, WM_SETICON, ICON_SMALL, 0);
+            DestroyIcon(icon);
         }
         /* maximised, the edge is out of sight with the frame */
         ShowWindow(edged, SW_MAXIMIZE);
