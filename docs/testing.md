@@ -200,15 +200,14 @@ title, whose strike is wine's Tahoma Bold and not the machine's. Do not "fix"
 the bar by eye — measure it
 against a program that has a menu bar.
 
-The ramp itself is one division per pixel, a shade below wherever it lands
-exactly on a whole number — `start + (d * (end - start) - 1) / span` in whole
-numbers, with the start colour held across the icon's room and the two
-columns past it. That is the machine's, column for column at three widths;
-see "The caption's ramp, measured to the column" below, and
-`tests/caption_test.c`, which holds it against the captures. It replaced a
-step worked out once in 16.16 and added up, which agreed at 400 and 500 wide
-and drifted a column at 654 — the error grows with the span, and the
-sampler's caption is wider than any of the three.
+The ramp itself is a step worked out once for a column, as a fraction of 32
+bits cut short, and multiplied by the column, with the start colour held
+across the icon's room and the two columns past it. That is the machine's,
+column for column at five widths and on a dialog; see "The caption's ramp,
+measured to the column" below, and `tests/caption_test.c`, which holds it
+against the captures. A step of 16 bits agrees at 400 and 500 wide and
+drifts a column at 654 — the error grows with the span, and the sampler's
+caption is wider than any of the three.
 
 Thirty-six of the sampler's are the same thing in miniature: a scroll
 bar's up arrow. Wine draws it a row higher than the machine does, and the
@@ -1844,6 +1843,25 @@ Replace **57** — all unchanged, because those windows' ramps were already on
 the machine's pixels at their widths. The two that moved are the wine
 renders, and toward the machine rather than away: the sampler 15749 →
 **14178**, the menu unchanged at 4397.
+
+**A dialog corrects the arithmetic.** The rule above gives every column of
+the frames and misses one shade of green at every second column of a dialog
+374 wide (`tools/refcapture/caption-374-dialog-machine.png`). Its ramp spans
+332 columns and its green rises by 166: half a shade a column exactly, so the
+true value is whole at every second column, and the machine is **on** the
+whole number there, not a shade below. What gives both is a step worked out
+once and cut short:
+
+```
+start + ((((end - start) << 32) / span) * d >> 32)
+```
+
+Where the step is not exact the value is a hair under the true one, which is
+the shade below of the frames; where it is exact nothing is cut. A step of 16
+bits is the drift described above; any width of 20 to 40 bits gives every one
+of the 2,809 columns of the six captures, and the captures do not tell them
+apart: 32 is what `ween_classic_caption` uses. The frames' pixels did not
+move with the change.
 
 **A fourth width confirms it.** `wordpad/reference/shots/win.png` is the
 machine's own WordPad at 768, and the same rule with the same hold of

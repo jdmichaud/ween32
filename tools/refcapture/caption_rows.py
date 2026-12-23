@@ -23,6 +23,10 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 FRAME = 4
 BUTTONS = 55
+# A dialog: a frame of three, no room held for an icon, and the ramp runs up
+# to the first of its two caption buttons, thirty-six before the frame.
+DIALOG_FRAME = 3
+DIALOG_BUTTONS = 36
 
 # Three of the machine's captures live here; the fourth is the whole WordPad
 # window in the other repository, which is the same program at a fourth
@@ -41,14 +45,24 @@ SOURCES = (
     # draws its own default icon in that room, which is visible in the
     # capture and lifted out into caption-default-icon-machine.png.
     (460, os.path.join(HERE, "caption-460-noicon-machine.png")),
+    # A sixth, and the one that settles the arithmetic: the top thirty rows
+    # of a dialog 374 wide, whose ramp spans 332 columns. Its green rises
+    # by 166, half a shade a column exactly, and the machine is on the whole
+    # number there, not a shade below it.
+    (374, os.path.join(HERE, "caption-374-dialog-machine.png")),
 )
 WIDTHS = tuple(w for w, _ in SOURCES)
+DIALOGS = (374,)
 
 
 def row_of(width):
     path = dict(SOURCES)[width]
     im = Image.open(path)
     px = im.convert("RGB").load()
+    if width in DIALOGS:
+        # to the last column before the first button
+        end = width - DIALOG_FRAME - DIALOG_BUTTONS - 1
+        return [px[x, 4] for x in range(DIALOG_FRAME, end + 1)]
     end = width - FRAME - BUTTONS + 1  # the last ramp column, inclusive
     return [px[x, 4] for x in range(FRAME, end + 1)]
 
@@ -61,8 +75,8 @@ def main():
               " widths, from the caption's\n * left edge to the last column"
               " before its buttons. What made them is in\n * that script's"
               " header; what they are for is in tests/caption_test.c. */\n")
-    out.write("struct caption_row {\n    int width;\n    int n;\n"
-              "    const unsigned *px;\n};\n\n")
+    out.write("struct caption_row {\n    int width;\n    int dialog;\n"
+              "    int n;\n    const unsigned *px;\n};\n\n")
     for w in WIDTHS:
         out.write("static const unsigned caption_%d[] = {\n" % w)
         line = "   "
@@ -75,8 +89,9 @@ def main():
         out.write(line + "\n};\n\n")
     out.write("static const struct caption_row caption_rows[] = {\n")
     for w in WIDTHS:
-        out.write("    { %d, (int)(sizeof caption_%d / sizeof caption_%d[0]),"
-                  " caption_%d },\n" % (w, w, w, w))
+        out.write("    { %d, %d, (int)(sizeof caption_%d / sizeof"
+                  " caption_%d[0]),\n      caption_%d },\n"
+                  % (w, 1 if w in DIALOGS else 0, w, w, w))
     out.write("};\n")
     sys.stderr.write("wrote %d rows, %d columns in all\n"
                      % (len(WIDTHS), sum(len(r) for r in rows.values())))

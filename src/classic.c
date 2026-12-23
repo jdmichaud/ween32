@@ -176,19 +176,25 @@ void ween_classic_bevel(ween_surface *s, int x, int y, int w, int h, int sunken)
  * end colour. */
 /* One channel of the caption's ramp, d columns into a span of `span`.
  *
- * The subtracted one is the whole finding: it changes nothing except where
- * the division comes out exactly on a whole number, and there the machine is
- * one shade below. A ramp that goes down rather than up is the mirror of it;
- * the machine's inactive caption goes 128 to 192, so that case is symmetry
- * rather than measurement, and is marked here as such. */
+ * The step of a column is worked out once, as a fraction of 32 bits cut
+ * short, and multiplied by the column. Where the division of the step is
+ * not exact, the value is a hair under the true one: so wherever the true
+ * value is a whole number the machine is one shade below it. Where the
+ * division is exact (a dialog 374 wide: a span of 332 for a green of 166,
+ * half a shade a column) there is nothing cut and the machine is on the
+ * whole number. A step of 16 bits drifts at 654 wide; any width of 20 to 40
+ * bits gives every column of the six captures, and 32 is what is used.
+ *
+ * A ramp that goes down rather than up is not measured: the machine's
+ * inactive caption goes 128 to 192. It is the same arithmetic here. */
 static unsigned ramp_channel(int from, int to, int d, int span)
 {
-    long delta = (long)to - from;
+    long long delta = (long long)to - from;
+    long long step;
     if (span <= 0 || d <= 0 || delta == 0)
         return (unsigned)from;
-    if (delta > 0)
-        return (unsigned)(from + (int)((delta * d - 1) / span));
-    return (unsigned)(from - (int)((-delta * d - 1) / span));
+    step = (delta * (1LL << 32)) / span;
+    return (unsigned)((((long long)from << 32) + step * d) >> 32);
 }
 
 void ween_classic_caption(ween_surface *s, int x, int y, int w, int h,
@@ -217,17 +223,13 @@ void ween_classic_caption(ween_surface *s, int x, int y, int w, int h,
         else if (i >= x2)
             c = right;
         else {
-            /* One channel at a time, in whole numbers, and a shade below
-             * wherever the exact value lands on a whole one.
-             *
-             * The machine's own captions settle it: at 400, 500 and 654
-             * pixels wide, `start + (d * (end - start) - 1) / span` is every
-             * one of 1,530 columns across the three channels, where the
-             * plain floor of the same division misses fifteen of them and a
-             * step worked out once and added up misses far more. The columns
-             * it misses are exactly those where the division comes out
-             * whole -- every 35th at 500 wide, since 156 and 420 share 12 --
-             * and the machine is a shade below at every one. */
+            /* One channel at a time: see ramp_channel. The machine's own
+             * captions settle it, at 400, 460, 500, 654 and 768 pixels wide
+             * and on a dialog of 374 (tests/caption_test.c). The plain
+             * floor of `d * (end - start) / span` misses the columns where
+             * the division comes out whole -- every 35th at 500 wide, since
+             * 156 and 420 share 12 -- and subtracting one before dividing
+             * gives those but misses half the green of the dialog. */
             int d = i - x1;
             c = (ramp_channel(ar, br, d, span) << 16) |
                 (ramp_channel(ag, bg, d, span) << 8) |

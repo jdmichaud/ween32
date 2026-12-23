@@ -18,15 +18,20 @@
  *     edge, which is the room the three caption buttons take;
  *   - and a channel at distance d along a span is
  *
- *         start + (d * (end - start) - 1) / span
+ *         start + ((((end - start) << 32) / span) * d >> 32)
  *
- *     in whole numbers. The subtracted one changes nothing except where the
- *     division comes out exactly whole, and there the machine is a shade
- *     below: at 500 wide that is every 35th column, since 156 and 420 share
- *     twelve. The plain floor of the same division misses those and nothing
- *     else; a step worked out once and added up misses far more.
+ *     the step of a column worked out once, as a fraction of 32 bits cut
+ *     short, and multiplied. Where the true value is a whole number the
+ *     machine is a shade below it: at 500 wide that is every 35th column,
+ *     since 156 and 420 share twelve. The plain floor of the division
+ *     misses those. Where the step itself is exact, nothing is cut and the
+ *     machine is on the whole number: the sixth capture, a dialog 374 wide
+ *     whose green rises half a shade a column, which `(d * (end - start) -
+ *     1) / span` -- the rule here before -- misses at every second column.
+ *     A step of 16 bits drifts a column at 654 wide; 20 to 40 bits all give
+ *     every column of the six.
  *
- * This draws the ramp with those numbers and holds it against all five
+ * This draws the ramp with those numbers and holds it against all six
  * captures, so a change to any part of it has to say so here.
  */
 
@@ -72,10 +77,15 @@ int main(void)
         if (!ween_surface_init(&s, r->width, 4))
             continue;
         /* the frame is four either side, the ramp holds across eighteen and
-         * ends fifty-five before the client's right edge */
-        ween_classic_caption(&s, 4, 0, r->width - 8, 4, 18, 54, 1);
+         * ends fifty-five before the client's right edge; a dialog's frame
+         * is three, its ramp starts at once and runs to its two buttons */
+        int frame = r->dialog ? 3 : 4;
+        if (r->dialog)
+            ween_classic_caption(&s, 3, 0, r->width - 6, 4, 0, 36, 1);
+        else
+            ween_classic_caption(&s, 4, 0, r->width - 8, 4, 18, 54, 1);
         for (int i = 0; i < r->n; i++) {
-            unsigned got = s.px[i + 4] & 0xffffff;
+            unsigned got = s.px[i + frame] & 0xffffff;
             if (got != r->px[i])
                 bad++;
         }
@@ -84,10 +94,10 @@ int main(void)
         CHECK(bad == 0, name);
         if (bad) {
             for (int i = 0; i < r->n; i++) {
-                unsigned got = s.px[i + 4] & 0xffffff;
+                unsigned got = s.px[i + frame] & 0xffffff;
                 if (got != r->px[i]) {
                     printf("     first at column %d: machine %06x ours %06x\n",
-                           i + 4, r->px[i], got);
+                           i + frame, r->px[i], got);
                     break;
                 }
             }
